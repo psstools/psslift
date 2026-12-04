@@ -1,0 +1,531 @@
+# Lifting rules
+
+What psslift lifts, and what it refuses with a located reason: types,
+constraints, leaf sequences, the env tree, virtual sequences, and tests.
+Each rule gets its own section as the step that implements it lands. The
+full rule set is in the [design](design/psslift-design.md), section 6.
+
+Every example below is quoted from Bench A, the fixture bench in
+`tests/fixtures/bench_a`, and from the PSS psslift writes for it; the test
+suite checks that each quote is still exactly what the files hold.
+
+## Types
+
+Each `rand` field of a sequence lifts to a PSS field of the type below, or is
+refused with the reason in the report (category `type`, reason starting
+`§6.2`). A refused field is left out of the action, and its value stays with
+SV `randomize`.
+
+| SV type | PSS type | Note |
+|---|---|---|
+| `bit`, `bit [N-1:0]`, unsigned `byte`/`shortint`/`int`/`longint` | `bit`, `bit[N]` | |
+| signed `bit [N-1:0]`, `byte`, `shortint`, `longint` | `int[N]` | |
+| `int` | `int` | |
+| `logic`, `reg`, `integer` | as the 2-state type | note: 4-state values are not modeled |
+| enum (also one declared inside the class) | `enum` with every value written out | named by the SV type name |
+| `string` (non-rand only) | `string`, input only | SV rejects `rand string` |
+| packed struct | `struct` of `rand` fields, each by these rules | |
+| fixed-size array of the above, one dimension | `T name[N]` | PSS arrays have one dimension |
+| width above 64 | lifts | note: pssc's C targets refuse it; not passed to SV (see Actions) |
+| dynamic array, queue, associative array, class handle, `real`, `chandle`, `event`, virtual interface, union, unpacked struct | refused | |
+
+The fields of `types_seq`, one per row:
+
+```systemverilog
+# tests/fixtures/bench_a/bench_a.sv
+    rand bit            t_bit;
+    rand bit [7:0]      t_bits;
+    rand byte unsigned  t_ubyte;
+    rand longint unsigned t_ulong;
+    rand byte_t         t_alias;
+    rand bit signed [11:0] t_sbits;
+    rand byte           t_byte;
+    rand shortint       t_short;
+    rand longint        t_long;
+    rand logic [3:0]    t_logic;
+    rand reg            t_reg;
+    rand integer        t_integer;
+    rand int            t_int;
+    rand op_e           t_enum;
+    rand speed_e        t_cenum;
+    rand pair_t         t_struct;
+    rand bit [7:0]      t_fixed[4];
+    rand op_e           t_enums[2];
+    rand bit [99:0]     t_wide;
+    rand bit [7:0]      t_dyn[];
+    rand bit [7:0]      t_queue[$];
+    rand bit [7:0]      t_assoc[int];
+    rand bus_item       t_handle;
+    rand bit [7:0]      t_dyn2[2][];
+```
+
+become these action fields; the last five are refused and absent:
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+        rand bit      t_bit;
+        rand bit[8]   t_bits;
+        rand bit[8]   t_ubyte;
+        rand bit[64]  t_ulong;
+        rand bit[8]   t_alias;
+        rand int[12]  t_sbits;
+        rand int[8]   t_byte;
+        rand int[16]  t_short;
+        rand int[64]  t_long;
+        rand bit[4]   t_logic;
+        rand bit      t_reg;
+        rand int      t_integer;
+        rand int      t_int;
+        rand op_e     t_enum;
+        rand speed_e  t_cenum;
+        rand pair_t   t_struct;
+        rand bit[8]   t_fixed[4];
+        rand op_e     t_enums[2];
+        rand bit[100] t_wide;
+```
+
+Enums and structs are declared once, at file scope:
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+enum op_e { READ = 0, WRITE = 1, IDLE = 2 }
+
+enum speed_e { SLOW = 2, FAST = 5 }
+
+struct pair_t {
+    rand bit[4] lo;
+    rand bit[4] hi;
+}
+```
+
+## Constraints
+
+Each item of an SV constraint block lifts to a PSS constraint in a block of
+the same name, or stays **residual**: a comment with the SV text and its
+location. The SV glue applies the whole SV block whatever happens, so a
+residual item narrows what PSS can reason about, never what is legal.
+
+| SV | PSS | Residual when |
+|---|---|---|
+| relational, equality, logical, `?:`, arithmetic, bitwise, shifts, bit and part selects, array elements, struct members, enum items | the same expression | an operand is a function call, a non-rand member, a field that did not lift or has `rand_mode(0)`, a hierarchical reference, `$`, a string; or the operator has no PSS form (`**`, `~^`, `>>>`, reductions, `->`/`<->` inside an expression) |
+| an integral where PSS needs `bool` (`!x`, `x && y`, `x ? a : b`, a bare `x;`) | `x != 0` (`!x` as `x == 0`) | |
+| operands of different width or sign | explicit cast to the common type | literals take no cast |
+| `x inside {...}` | `x in [...]` | |
+| `x dist {...}` | `dist x in [...]` | |
+| `a -> b`, `if`/`else`, `foreach` over a fixed array | the same | any item inside is residual: then the whole item is |
+| `unique {...}` | `unique {...}` | an item is a part select |
+| `soft` | `soft` | `soft dist` |
+| `solve a before b` | dropped, with a comment and a note | |
+| a block with `disable soft`, or whose `constraint_mode` is called anywhere | | every item of the block |
+
+Expressions, sets and distributions:
+
+```systemverilog
+# tests/fixtures/bench_a/bench_a.sv
+    constraint c_cast { t_byte < t_int; }
+    constraint c_in {
+      t_bits inside {[1:16], 20, t_ubyte};
+      t_enum inside {WRITE, READ};
+      t_cenum == FAST;
+    }
+    constraint c_dist { t_long dist {0 := 1, [1:3] :/ 6, 4}; soft t_short == 5; }
+```
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+        constraint c_cast { (int)t_byte < t_int; }
+        constraint c_in {
+            t_bits in [1..16, 20, t_ubyte];
+            t_enum in [op_e::WRITE, op_e::READ];
+            t_cenum == speed_e::FAST;
+        }
+        constraint c_dist {
+            dist t_long in [0 := 1, 1..3 :/ 6, 4];
+            soft t_short == 5;
+        }
+```
+
+Implication, `if`, `foreach`, `unique`, and a dropped `solve before`:
+
+```systemverilog
+# tests/fixtures/bench_a/bench_a.sv
+    constraint c_impl {
+      t_bit -> t_bits > 3;
+      t_bits == 0 -> { t_ubyte < 2; t_long > 1; }
+    }
+    constraint c_if { if (t_enum == READ) t_int < 10; else { t_int > 20; } }
+    constraint c_each {
+      foreach (t_fixed[i]) t_fixed[i] < 100;
+      unique {t_fixed[0], t_bits};
+      solve t_bits before t_ubyte;
+    }
+```
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+        constraint c_impl {
+            t_bit != 0 -> t_bits > 3;
+            t_bits == 0 -> {
+                t_ubyte < 2;
+                t_long > 1;
+            }
+        }
+        constraint c_if {
+            if (t_enum == op_e::READ) {
+                t_int < 10;
+            } else {
+                t_int > 20;
+            }
+        }
+```
+
+A block with a `foreach` comes first in its action (pssc's parser loses
+a `foreach` index in a block after one with a cast; block order means
+nothing in PSS):
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+        constraint c_each {
+            foreach (t_fixed[i]) {
+                t_fixed[i] < 100;
+            }
+            unique {t_fixed[0], t_bits};
+            // dropped: solve t_bits before t_ubyte
+        }
+```
+
+Residual items, one per reason:
+
+```systemverilog
+# tests/fixtures/bench_a/bench_a.sv
+    constraint c_resid {
+      t_short == lim();
+      t_int == t_count;
+      t_dyn.size() == 2;
+      t_long inside {[t_count:5]};
+      t_int dist {1 := t_count};
+      foreach (t_dyn[i]) t_dyn[i] < 5;
+      (t_bits ~^ t_ubyte) == 0;
+      unique {t_bits[3:0], t_ubyte[3:0]};
+      t_bit -> t_short == lim();
+    }
+    constraint c_soft { soft t_int > 0; }
+    constraint c_nosoft { t_ubyte < 50; disable soft t_int; }
+```
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+        constraint c_resid {
+            // residual (bench_a.sv:167): t_short == lim();
+            // residual (bench_a.sv:168): t_int == t_count;
+            // residual (bench_a.sv:169): t_dyn.size() == 2;
+            // residual (bench_a.sv:170): t_long inside {[t_count:5]};
+            // residual (bench_a.sv:171): t_int dist {1 := t_count};
+            // residual (bench_a.sv:172): foreach (t_dyn[i]) t_dyn[i] < 5;
+            // residual (bench_a.sv:173): (t_bits ~^ t_ubyte) == 0;
+            // residual (bench_a.sv:174): unique {t_bits[3:0], t_ubyte[3:0]};
+            // residual (bench_a.sv:175): t_bit -> t_short == lim();
+        }
+        constraint c_soft { soft t_int > 0; }
+        constraint c_nosoft {
+            // residual (bench_a.sv:178): t_ubyte < 50;
+            // residual (bench_a.sv:178): disable soft t_int;
+        }
+```
+
+## Actions
+
+- **One action per leaf sequence.** A sequence whose body starts items on its
+  sequencer becomes an action named after the class with `_a` appended
+  (`write_seq` gives `write_seq_a`). Reactive sequences (ones that answer
+  requests forever) get none and stay in the bench.
+- **Inheritance mirrors SV.** Each user base class of a lifted sequence gets
+  an action too, and the derived action extends it. A base that is never
+  started itself is `abstract`. An action declares only the fields and
+  constraint blocks its base does not already have; a block of the same name
+  overrides the base's, as in SV.
+- **Left-out fields.** A rand field whose type did not lift, or that
+  `rand_mode(0)` turns off, is not in the action; the constraints that use
+  it are already residual. A field the derived class turns off but a lifted
+  base declares stays in the base action.
+- **The sequencer is a resource.** The first action of each chain locks the
+  agent's sequencer, so two sequences never run on it at once.
+- **Starting the sequence.** A concrete action calls
+  `psslift_<class>(inst, ...)` with its lifted rand fields in declaration
+  order, inherited ones first. The SV side creates the sequence, randomizes
+  it with those values fixed, and starts it.
+- **Outputs.** A non-rand field the sequence writes and never reads first
+  becomes a non-rand action field, read back after the run by
+  `psslift_<class>_get_<field>()`.
+
+```systemverilog
+# tests/fixtures/bench_a/bench_a.sv
+  virtual class bus_base_seq extends uvm_sequence #(bus_item);
+    rand bit [31:0] base_addr;
+    rand int unsigned count;
+    `uvm_declare_p_sequencer(bus_sequencer)
+    function new(string name = "bus_base_seq"); super.new(name); endfunction
+    constraint c_count { count inside {[1:8]}; }
+  endclass
+```
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+    // from bus_base_seq: never started itself
+    abstract action bus_base_seq_a {
+        rand bit[32] base_addr;
+        rand bit[32] count;
+        lock seqr_r seqr;
+        constraint c_count { count in [1..8]; }
+    }
+
+    action read_seq_a {
+        rand bit[32] addr;
+        bit[32]      rdata;
+        lock seqr_r seqr;
+        exec body {
+            psslift_read_seq(comp.inst, addr);
+            rdata = psslift_read_seq_get_rdata();
+        }
+    }
+```
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+    action write_seq_a : bus_base_seq_a {
+        rand bit[32] wdata;
+        exec body {
+            psslift_write_seq(comp.inst, base_addr, count, wdata);
+        }
+    }
+```
+
+What pssc can pass to SV shapes the calls:
+
+- **Imports are at file scope**, not inside the component; pssc rejects an
+  import there.
+- **Parameters are scalars of at most 64 bits.** A fixed array passes one
+  parameter per element (`t_fixed_0`, `t_fixed_1`, ...), a struct one per
+  member (`t_struct_lo`). A wider field is not passed; the report lists it,
+  and the SV side leaves it to `randomize`.
+- **At most 16 arguments per call.** When the instance path and the
+  parameters do not fit, the first ones go through
+  `psslift_<class>_args<k>(...)` calls of 16 each, and the last call starts
+  the sequence.
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+import target function void psslift_types_seq(string inst, bit[4] t_struct_hi, bit[8] t_fixed_0, bit[8] t_fixed_1, bit[8] t_fixed_2, bit[8] t_fixed_3, op_e t_enums_0, op_e t_enums_1);
+import target function void psslift_types_seq_args0(bit t_bit, bit[8] t_bits, bit[8] t_ubyte, bit[64] t_ulong, bit[8] t_alias, int[12] t_sbits, int[8] t_byte, int[16] t_short, int[64] t_long, bit[4] t_logic, bit t_reg, int t_integer, int t_int, op_e t_enum, speed_e t_cenum, bit[4] t_struct_lo);
+```
+
+```pss
+# tests/golden/pss/bench_a_actions.pss
+        exec body {
+            psslift_types_seq_args0(t_bit, t_bits, t_ubyte, t_ulong, t_alias, t_sbits, t_byte, t_short, t_long, t_logic, t_reg, t_integer, t_int, t_enum, t_cenum, t_struct.lo);
+            psslift_types_seq(comp.inst, t_struct.hi, t_fixed[0], t_fixed[1], t_fixed[2], t_fixed[3], t_enums[0], t_enums[1]);
+        }
+```
+
+Here `t_wide` (100 bits) is in the action, so PSS constraints can use it,
+but is not passed.
+
+## Component tree
+
+With `--env CLASS`, psslift reads the env's `build_phase` (and its
+children's) and lifts the component tree into PSS components, so an action
+sits in the agent it runs on and a test can steer it to one instance.
+Without `--env`, every action goes into one component (`--comp`).
+
+- **Which classes become components.** One component type `<class>_c` per
+  UVM component class that is an agent, holds a sequencer, or has children
+  that do. Drivers, monitors and scoreboards are left out. The root is the
+  `--env` class, `<env>_c`; each child is a field named after its member.
+- **One resource per sequencer.** A class holding one sequencer gets
+  `resource seqr_r` and a pool of one, `seqr_p`; a class holding several
+  gets `<member>_r` and `<member>_p` per sequencer member. The first action
+  of each chain locks it, so two sequences never run on one sequencer at
+  once.
+- **Instance paths.** Every component has `string inst`, its UVM instance
+  path. The root's `exec init_down` sets its own (`--root-inst`, default
+  `uvm_test_top.env`) and every descendant's, so a class instantiated twice
+  gets two paths, and the glue finds each sequencer under `comp.inst`.
+- **Where an action goes.** A chain of lifted actions (a base and the
+  actions extending it) goes into the component holding the sequencer its
+  concrete sequences are bound to: through `p_sequencer`, the `start()`
+  calls in the bench, the sequencer of the item type, or `psslift.toml`.
+- **Root fallback.** A chain that is unbound, bound to a sequencer outside
+  the tree, or bound to sequencers of more than one component goes into the
+  root, which then gets `seqr_r` too. Each such chain has a `sequencer` row
+  in the [report](report.md). Only these root-placed classes use a
+  `[sequencer]` entry of `psslift.toml` for their path; the others find
+  their sequencer under their component.
+- **Conditional children.** A child created only under a condition
+  (`if (cfg.has_agent)`) is lifted as always present, with a
+  `// created if <cond>` comment and an `elaboration` warning.
+
+Bench A's env holds the virtual sequencer `vseqr` itself, so its component
+gets a `seqr_r` pool as well as its two agents:
+
+```pss
+# tests/golden/pss/bench_a_env.pss
+component bench_a_env_c {
+    resource seqr_r {}
+    pool [1] seqr_r seqr_p;
+    bind seqr_p *;
+    bus_agent_c agent;
+    bus_agent_c agent2;
+    string      inst;  // UVM instance path, set by the root's init_down
+
+    exec init_down {
+        inst = "uvm_test_top.env";
+        agent.inst = "uvm_test_top.env.agent";
+        agent2.inst = "uvm_test_top.env.agent2";
+    }
+```
+
+```pss
+# tests/golden/pss/bench_a_env.pss
+component bus_agent_c {
+    resource seqr_r {}
+    pool [1] seqr_r seqr_p;
+    bind seqr_p *;
+    string inst;  // UVM instance path, set by the root's init_down
+```
+
+To run an action on one agent instance only, constrain its `comp` from an
+action in the root. With Bench A's two agents, this runs `write_seq` on
+`uvm_test_top.env.agent2`'s sequencer and never on `agent`'s
+(`psslift.export=bench_a_env_c::to_agent2_a`):
+
+```pss
+extend component bench_a_env_c {
+    action to_agent2_a {
+        activity {
+            do bus_agent_c::write_seq_a with { comp == this.comp.agent2; };
+        }
+    }
+}
+```
+
+## Virtual sequences
+
+A sequence whose body only starts other lifted sequences, under control
+statements PSS has, becomes a compound action: no `exec body`, no glue
+task, and its body is an `activity`. Translation is whole-body or none: the
+first statement outside the table below is reported (a `body` row, see the
+[report](report.md)) and the sequence is lifted as a leaf instead, which
+runs its SV `body()` as before.
+
+| SV in `body()` | PSS activity | when |
+|---|---|---|
+| `seq.start(seqr)`, `` `uvm_do(seq, seqr, ...) `` | `do <comp>::seq_a with { comp == this.comp.<agent>; };` | the started class is lifted; `seqr` is a `p_sequencer` handle psslift follows to an agent's sequencer through the env's `connect_phase`, or the sequence's own sequencer (no `comp` constraint) |
+| inline `with { ... }` on a start | more terms in the traversal's `with` | each term lifts as a constraint does |
+| statements in order | the activity's statements, in order | |
+| `fork ... join` | `parallel { }`, one branch per arm | `join_any` and `join_none` are refused |
+| `repeat (c)` | `repeat (c)` | `c` a constant or a rand field |
+| `for (int i = 0; i < N; i++)` | `repeat (i : N)` | `N` a constant |
+| `foreach (arr[i])` | `foreach` | one dimension |
+| `if (cond) ... else ...` | `if (cond) ... else ...` | `cond` lifts as a constraint does |
+| `case (x)` | `match (x) { [v]: ... }` | |
+| `randcase` | `select { [w]: ... }` | every weight a constant |
+| an item (`start_item`, `` `uvm_do `` of an item) | refused | |
+| `#delay`, `wait`, `@event`, `raise_objection`, a task call, `config_db`, anything else | refused | |
+| `forever` | the sequence is reactive, never an action | |
+
+A body that starts no sequence is a leaf as before.
+
+Bench A's `vseq_mix` runs on the virtual sequencer `vseqr`, whose handles
+`seqr1` and `seqr2` the env sets to `agent.seqr` and `agent2.seqr`:
+
+```systemverilog
+# tests/fixtures/bench_a/bench_a_tb.sv
+    virtual task body();
+      write_seq ws;
+      read_seq  rs;
+      repeat (n) begin
+        fork
+          `uvm_do(ws, p_sequencer.seqr1, -1, { count == 1; })
+          `uvm_do(rs, p_sequencer.seqr2)
+        join
+      end
+      if (both)
+        `uvm_do(ws, p_sequencer.seqr2)
+      randcase
+        3: `uvm_do(ws, p_sequencer.seqr1)
+        1: `uvm_do(rs, p_sequencer.seqr1)
+      endcase
+    endtask
+```
+
+It becomes an action of the env component, its starts steered to the two
+agents:
+
+```pss
+# tests/golden/pss/bench_a_env.pss
+    action vseq_mix_a {
+        rand bit[32] n;
+        rand bit     both;
+        constraint c_n { n in [1..3]; }
+        activity {
+            repeat (n) {
+                parallel {
+                    do bus_agent_c::write_seq_a with {
+                        comp == this.comp.agent;
+                        count == 1;
+                    };
+                    do bus_agent_c::read_seq_a with { comp == this.comp.agent2; };
+                }
+            }
+            if (both != 0) {
+                do bus_agent_c::write_seq_a with { comp == this.comp.agent2; };
+            }
+            select {
+                [3]: do bus_agent_c::write_seq_a with { comp == this.comp.agent; };
+                [1]: do bus_agent_c::read_seq_a with { comp == this.comp.agent; };
+            }
+        }
+    }
+```
+
+To run it, export it by its SV name, `--export bench_a_tb::vseq_mix`; psslift
+turns that into `bench_a_env_c::vseq_mix_a`.
+
+### Split the sequence
+
+`vseq_fallback` waits between its two starts, and `#10` is not in the
+table, so the whole sequence is lifted as a leaf and PSS sees none of its
+starts:
+
+```systemverilog
+# tests/fixtures/bench_a/bench_a_tb.sv
+    virtual task body();
+      write_seq ws;
+      `uvm_do(ws, p_sequencer.seqr1)
+      #10;
+      `uvm_do(ws, p_sequencer.seqr2)
+    endtask
+```
+
+To lift its starts as an activity, move the refused statement into a
+sequence of its own, a leaf, and start that one in its place:
+
+```systemverilog
+class delay_seq extends uvm_sequence;
+  `uvm_object_utils(delay_seq)
+  function new(string name = "delay_seq"); super.new(name); endfunction
+  virtual task body(); #10; endtask
+endclass
+
+// in vseq_fallback's body()
+`uvm_do(ws, p_sequencer.seqr1)
+`uvm_do(ds, p_sequencer.seqr1)  // delay_seq ds;
+`uvm_do(ws, p_sequencer.seqr2)
+```
+
+The body is now three starts, an activity of three traversals; `delay_seq`
+is a leaf action whose `exec body` runs the `#10` in SV.
+psslift does not yet use the starts inside a virtual sequence to find the
+new leaf's sequencer, so `delay_seq` goes into the root component with a
+`sequencer` row; answer it in `psslift.toml`, or give `delay_seq` a
+`` `uvm_declare_p_sequencer `` of the sequencer it runs on.

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "psslift lift report",
+  "description": "lift-report.json, written by `psslift uvm` (design section 8). A new major shape bumps `version`.",
+  "type": "object",
+  "required": ["format", "version", "psslift", "limits", "summary", "classes", "rows"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {"const": "psslift-lift-report"},
+    "version": {"const": 1},
+    "psslift": {"type": "string", "description": "psslift version that wrote the report"},
+    "limits": {
+      "type": "array", "items": {"type": "string"},
+      "description": "What psslift cannot see in the source text (design section 6.1)"
+    },
+    "summary": {
+      "type": "object",
+      "required": ["errors", "warnings", "strict_failures", "categories"],
+      "additionalProperties": false,
+      "properties": {
+        "errors": {"type": "integer", "minimum": 0},
+        "warnings": {"type": "integer", "minimum": 0},
+        "strict_failures": {
+          "type": "integer", "minimum": 0,
+          "description": "Rows of category constraint or body: `--strict` exits non-zero when this is not 0"
+        },
+        "categories": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/category"},
+          "additionalProperties": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "classes": {"type": "array", "items": {"$ref": "#/$defs/class"}},
+    "rows": {"type": "array", "items": {"$ref": "#/$defs/row"}}
+  },
+  "$defs": {
+    "category": {
+      "enum": ["elaboration", "type", "constraint", "body", "sequencer", "reg", "override"]
+    },
+    "loc": {
+      "description": "A place in the SV source; `file` is relative to the bench root when under it. For macro code, where the user invoked `macro`.",
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "required": ["file", "line", "col"],
+          "additionalProperties": false,
+          "properties": {
+            "file": {"type": "string"},
+            "line": {"type": "integer", "minimum": 1},
+            "col": {"type": "integer", "minimum": 1},
+            "macro": {"type": "string"}
+          }
+        }
+      ]
+    },
+    "class": {
+      "type": "object",
+      "required": ["cls", "loc", "body", "status", "action", "constraints"],
+      "additionalProperties": false,
+      "properties": {
+        "cls": {"type": "string", "description": "pkg::name"},
+        "loc": {"$ref": "#/$defs/loc"},
+        "body": {"enum": ["leaf", "compositional", "reactive", "abstract"]},
+        "status": {
+          "enum": ["lifted", "base", "not-lifted", "skipped"],
+          "description": "base: lifted only as the abstract base of a lifted action; skipped: by psslift.toml"
+        },
+        "action": {"type": ["string", "null"]},
+        "constraints": {
+          "type": "array",
+          "description": "The constraint blocks the class declares",
+          "items": {
+            "type": "object",
+            "required": ["name", "loc", "status", "lifted", "residual"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string"},
+              "loc": {"$ref": "#/$defs/loc"},
+              "status": {"enum": ["lifted", "partial", "residual", "residual-config"]},
+              "lifted": {"type": "integer", "minimum": 0},
+              "residual": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "required": ["category", "severity", "reason", "cls", "loc", "fix"],
+      "additionalProperties": false,
+      "properties": {
+        "category": {"$ref": "#/$defs/category"},
+        "severity": {"enum": ["error", "warning"]},
+        "reason": {"type": "string", "description": "One line naming the construct and the rule"},
+        "cls": {"type": ["string", "null"]},
+        "loc": {"$ref": "#/$defs/loc"},
+        "fix": {"type": ["string", "null"], "description": "The psslift.toml line that answers the row"}
+      }
+    }
+  }
+}

@@ -1,0 +1,119 @@
+# Golden for tests/unit/test_dpram_golden.py
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+package:
+  name: dpram_env_c_lift
+  with:
+    export:
+      type: str
+      value: ""
+      desc: The lifted action to run (+psslift.export=)
+    count:
+      type: int
+      value: 1
+      desc: How many times to run it (+psslift.count=)
+    seed:
+      type: int
+      value: 0
+      desc: The PSS VM's seed (+pssvm.seed=)
+    root:
+      type: str
+      value: ""
+      desc: Run under this env instance, not the lifted one (+psslift.root=)
+    test:
+      type: str
+      value: "dpram_env_c_lift_test"
+      desc: The UVM test (+UVM_TESTNAME=); a bench test runs natively
+    pss:
+      type: str
+      value: ""
+      desc: More PSS files to compile with the lifted model, space-separated (absolute, or relative to this directory), such as a scenario
+  imports:
+  - hdlsim.vlt
+  tasks:
+  - name: pss-api
+    desc: The PSS image and its typed SV API (pssc build, pssc sv-api)
+    shell: bash
+    run: |
+      set -e
+      cd ${{ srcdir }} && mkdir -p build
+      pssc build --image build/dpram_env_c.zbc --root dpram_env_c --api --export-action '*' dpram_env_c_lift.pss ${{ pss }}
+      pssc sv-api -o build/dpram_env_c_rt_pkg.sv build/dpram_env_c.zbc
+  - name: uvm
+    uses: hdlsim.vlt.SimLibUVM
+  - name: pyhdl-if
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: <dep>
+      include: [pyhdl_if.sv]
+      incdirs: [<dep>]
+  - name: py-env
+    desc: pssc's Python VM and its shim on PYTHONPATH
+    uses: std.SetEnv
+    with:
+      prepend_path:
+        PYTHONPATH: "<dep>:<dep>"
+  - name: pss-rt
+    desc: pssc's SV runtime, pyvm over pyhdl-if
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: <dep>
+      include: [zsp_rt_bc_pkg.sv]
+      incdirs: [<dep>]
+  - name: pssvm
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: <dep>
+      include: [pssc_reg_pkg.sv, pssvm_pkg.sv, pssvm_uvm_pkg.sv]
+  - name: pss-sv
+    uses: std.FileSet
+    needs: [pss-api]
+    with:
+      type: systemVerilogSource
+      base: build
+      include: [dpram_env_c_rt_pkg.sv]
+  - name: bench-0
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: <example>/rtl
+      include: [dpram.sv]
+      incdirs: [<example>/tb]
+  - name: bench-1
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: <example>/tb
+      include: [dpram_if.sv, dpram_tb_pkg.sv, dpram_tb_top.sv]
+  - name: psslift-sv
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: <src>/psslift/share/sv
+      include: [psslift_pkg.sv]
+  - name: glue
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: .
+      include: [dpram_env_c_lift_glue_pkg.sv, dpram_env_c_lift_test_pkg.sv]
+      incdirs: [.]
+  - name: build
+    uses: hdlsim.vlt.SimImage
+    needs: [uvm, pyhdl-if, pss-rt, pssvm, pss-sv, bench-0, bench-1, psslift-sv, glue]
+    with:
+      top: [dpram_tb_top]
+      dpilibs: [<dep>]
+  - name: run
+    uses: hdlsim.vlt.SimRun
+    needs: [build, py-env]
+    with:
+      plusargs:
+      - "UVM_TESTNAME=${{ test }}"
+      - "pssvm.img=${{ srcdir }}/build/dpram_env_c.zbc"
+      - "psslift.export=${{ export }}"
+      - "psslift.count=${{ count }}"
+      - "pssvm.seed=${{ seed }}"
+      - "psslift.root=${{ root }}"

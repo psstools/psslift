@@ -150,7 +150,7 @@ activemq-data/
 
 # Environments
 .env
-.envrc
+# .envrc is tracked: it sources packages/packages.envrc (ivpm)
 .venv
 env/
 venv/
@@ -216,3 +216,21 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+
+# ivpm
+packages/
+# agent skill links written by ivpm update
+.agents/
+.claude/
+.codex/
+.cursor/
+
+# work-packet runner files (not part of psslift)
+.work-packet/
+*.wp.md
+
+# dv-flow run directories of the examples
+examples/*/rundir/
+
+# ivpm node view (symlink into packages/)
+node_modules

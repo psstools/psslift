@@ -1,0 +1,49 @@
+
+package:
+  name: psslift
+  version: 0.0.1
+  default-dep-set: dev
+
+  dep-sets:
+  - name: use
+    deps:
+    - name: python
+      src: pyproject.toml
+
+  - name: dev
+    uses: [use, dev-tools]
+    deps:
+    # pssc as a source checkout in packages/pssc, installed editable (owner,
+    # 2026-12-02). The pssc.sources group (plan step P0) and any other pssc
+    # change psslift needs is developed on a branch there and tested against
+    # psslift in place; nothing here waits on the merge. pssc's own deps
+    # (pssparser, the zuspec set, dv-solve) come through its pyproject.
+    - name: pssc
+      url: https://github.com/psstools/pssc.git
+    # The Accellera UVM library the benches elaborate against (--uvm);
+    # unpacked to packages/uvm/src.
+    - name: uvm
+      url: https://www.accellera.org/images/downloads/standards/uvm/UVM-1800.2-2020.3.1.tar.gz
+    # pyvm, pssc's Python VM, runs in the simulator over pyhdl-if (the
+    # default `psslift uvm --engine py`; owner, 2026-12-02).
+    - name: pyhdl-if
+      src: pypi
+    - name: pytest
+      src: pypi
+    - name: mypy
+      src: pypi
+    - name: jsonschema
+      src: pypi
+    - name: sphinx
+      src: pypi
+    - name: sphinx-rtd-theme
+      src: pypi
+    - name: myst-parser
+      src: pypi
+
+  - name: dev-tools
+    deps:
+    - name: verilator
+      url: https://github.com/edapack/verilator-bin
+      src: gh-rls
+      cache: true

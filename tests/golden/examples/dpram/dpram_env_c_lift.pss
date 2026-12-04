@@ -1,0 +1,120 @@
+// Golden for tests/unit/test_dpram_golden.py
+
+import target function void psslift_burst_write_seq(string inst, bit[10] base, bit[32] len, bit[32] bdata_0, bit[32] bdata_1, bit[32] bdata_2, bit[32] bdata_3, bit[32] bdata_4, bit[32] bdata_5, bit[32] bdata_6, bit[32] bdata_7);
+import target function void psslift_rand_rw_seq(string inst, bit is_write, bit[10] rw_addr, bit[32] rw_data);
+import target function void psslift_read_seq(string inst, bit[10] raddr);
+import target function void psslift_write_seq(string inst, bit[10] waddr, bit[32] wdata, bit[4] wbe);
+
+component dpram_agent_c {
+    resource seqr_r {}
+    pool [1] seqr_r seqr_p;
+    bind seqr_p *;
+    string inst;  // UVM instance path, set by the root's init_down
+
+    action burst_write_seq_a {
+        rand bit[10] base;
+        rand bit[32] len;
+        rand bit[32] bdata[8];
+        lock seqr_r seqr;
+        constraint c_data {
+            foreach (bdata[i]) {
+                bdata[i] != 0;
+            }
+        }
+        constraint c_len { len in [1..8]; }
+        constraint c_base {
+            base[1:0] == 0;
+            (bit[32])base <= 1024 - 4 * len;
+        }
+        exec body {
+            psslift_burst_write_seq(comp.inst, base, len, bdata[0], bdata[1], bdata[2], bdata[3], bdata[4], bdata[5], bdata[6], bdata[7]);
+        }
+    }
+
+    action rand_rw_seq_a {
+        rand bit     is_write;
+        rand bit[10] rw_addr;
+        rand bit[32] rw_data;
+        lock seqr_r seqr;
+        constraint c_addr {
+            rw_addr in [0..255];
+            rw_addr[1:0] == 0;
+        }
+        constraint c_write { dist is_write in [1 := 3, 0 := 1]; }
+        exec body {
+            psslift_rand_rw_seq(comp.inst, is_write, rw_addr, rw_data);
+        }
+    }
+
+    action read_seq_a {
+        rand bit[10] raddr;
+        lock seqr_r seqr;
+        constraint c_raddr { raddr[1:0] == 0; }
+        exec body {
+            psslift_read_seq(comp.inst, raddr);
+        }
+    }
+
+    action write_seq_a {
+        rand bit[10] waddr;
+        rand bit[32] wdata;
+        rand bit[4]  wbe;
+        lock seqr_r seqr;
+        constraint c_waddr { waddr[1:0] == 0; }
+        constraint c_wbe { wbe != 0; }
+        exec body {
+            psslift_write_seq(comp.inst, waddr, wdata, wbe);
+        }
+    }
+}
+
+component dpram_env_c {
+    dpram_agent_c port_a;
+    dpram_agent_c port_b;
+    string        inst;  // UVM instance path, set by the root's init_down
+
+    exec init_down {
+        inst = "uvm_test_top.env";
+        port_a.inst = "uvm_test_top.env.port_a";
+        port_b.inst = "uvm_test_top.env.port_b";
+    }
+
+    action vseq_fill_check_a {
+        rand bit[10] base;
+        constraint c_base {
+            base[1:0] == 0;
+            (bit[32])base <= 1024 - 16;
+        }
+        activity {
+            repeat (i : 4) {
+                do dpram_agent_c::write_seq_a with {
+                    comp == this.comp.port_a;
+                    (bit[32])waddr == (bit[32])base + 4 * i;
+                };
+            }
+            repeat (i : 4) {
+                do dpram_agent_c::read_seq_a with {
+                    comp == this.comp.port_b;
+                    (bit[32])raddr == (bit[32])base + 4 * i;
+                };
+            }
+        }
+    }
+
+    action vseq_port_mix_a {
+        rand bit[32] n;
+        constraint c_n { n in [1..4]; }
+        activity {
+            repeat (n) {
+                parallel {
+                    do dpram_agent_c::rand_rw_seq_a with { comp == this.comp.port_a; };
+                    do dpram_agent_c::rand_rw_seq_a with { comp == this.comp.port_b; };
+                }
+                select {
+                    [1]: do dpram_agent_c::burst_write_seq_a with { comp == this.comp.port_a; };
+                    [1]: do dpram_agent_c::read_seq_a with { comp == this.comp.port_b; };
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,98 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+# Every way of running the dual-port RAM example: run from this directory
+# with `dfm run <task>`.
+package:
+  name: dpram
+  with:
+    test:
+      type: str
+      value: "dpram_smoke_test"
+      desc: The UVM test the native task runs (+UVM_TESTNAME=)
+    seed:
+      type: int
+      value: 1
+      desc: The simulation seed (+verilator+seed+)
+    vseq:
+      type: str
+      value: "vseq_fill_check"
+      desc: The virtual sequence dpram_vseq_test runs (+dpram.vseq=)
+    export:
+      type: str
+      value: "dpram_env_c::vseq_fill_check_a"
+      desc: The lifted action the lifted task runs (<component>::<action>, see lift-report.md)
+    count:
+      type: int
+      value: 1
+      desc: How many times the lifted task runs the action
+    pss_seed:
+      type: int
+      value: 1
+      desc: The PSS VM's seed for the lifted task
+  imports:
+  - hdlsim.vlt
+  tasks:
+  - name: uvm
+    uses: hdlsim.vlt.SimLibUVM
+  - name: bench
+    desc: The files dpram.f names, in its order (dv-flow takes no filelist)
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: .
+      include: [rtl/dpram.sv, tb/dpram_if.sv, tb/dpram_tb_pkg.sv, tb/dpram_tb_top.sv]
+      incdirs: [tb]
+  - name: native-build
+    desc: The bench, compiled after UVM
+    uses: hdlsim.vlt.SimImage
+    needs: [uvm, bench]
+    with:
+      top: [dpram_tb_top]
+  - name: native
+    desc: Run a UVM test of the bench natively
+    uses: hdlsim.vlt.SimRun
+    needs: [native-build]
+    with:
+      plusargs:
+      - "UVM_TESTNAME=${{ test }}"
+      - "verilator+seed+${{ seed }}"
+      - "dpram.vseq=${{ vseq }}"
+  - name: psslift-env
+    desc: psslift from this repo's src/ first on PYTHONPATH (harmless when psslift is installed)
+    uses: std.SetEnv
+    with:
+      prepend_path:
+        PYTHONPATH: "${{ srcdir }}/../../src"
+  - name: lift
+    desc: Lift the bench (psslift uvm -f dpram.f); output and lift-report.md in rundir/dpram.lift
+    shell: bash
+    needs: [psslift-env]
+    run: |
+      set -e
+      cd ${{ srcdir }}
+      python -m psslift uvm -f dpram.f --env dpram_env --top dpram_tb_top \
+        --test-base dpram_tb_pkg::dpram_base_test --test-import dpram_tb_pkg \
+        -o ${{ rundir }}
+  - name: lifted
+    desc: Run a lifted action through the flow lift generated (its pss-api, build, run)
+    shell: bash
+    needs: [lift]
+    run: |
+      set -e
+      cd ${{ rundir }}/../dpram.lift
+      dfm run -D export=${{ export }} -D count=${{ count }} -D seed=${{ pss_seed }} run
+      # dfm exits 0 on UVM_FATAL: the verdict is in the run's sim.log
+      log=rundir/dpram_env_c_lift.run/sim.log
+      grep -q "UVM_ERROR :    0" $log && grep -q "UVM_FATAL :    0" $log \
+        || { echo "lifted run failed: see ${{ rundir }}/../dpram.lift/$log"; exit 1; }
+  - name: scenario
+    desc: Run scenario.pss (a cross-port scenario written against the lifted actions) through the lifted flow
+    shell: bash
+    needs: [lift]
+    run: |
+      set -e
+      cd ${{ rundir }}/../dpram.lift
+      dfm run -D pss=${{ srcdir }}/scenario.pss -D export=dpram_env_c::xport_burst_a \
+        -D count=${{ count }} -D seed=${{ pss_seed }} run
+      log=rundir/dpram_env_c_lift.run/sim.log
+      grep -q "UVM_ERROR :    0" $log && grep -q "UVM_FATAL :    0" $log \
+        || { echo "scenario run failed: see ${{ rundir }}/../dpram.lift/$log"; exit 1; }

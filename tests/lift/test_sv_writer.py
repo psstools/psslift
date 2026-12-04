@@ -1,0 +1,169 @@
+"""SV glue writer (design §7.1, plan P1c.1)."""
+import difflib
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from psslift import frontend
+from psslift.lift import actions, ir, sv_writer
+from psslift.model import Field, RandField, SeqClass
+
+import model_cases
+import pss_cases
+from test_actions import REGEN, _pssc
+
+SHARE_SV = Path(sv_writer.__file__).resolve().parents[1] / "share" / "sv"
+
+
+def rf(name, t=ir.Bit(8), cls="p::s"):
+    return RandField(name, "bit[7:0]", cls, "rand", None, pss_type=t)
+
+
+def glue_of(*seqs):
+    return sv_writer.glue(seqs, actions.lift_actions(seqs), "c")
+
+
+def test_sv_type_matches_sv_api():
+    assert [sv_writer.sv_type(t) for t in (
+        ir.Bit(), ir.Bit(1), ir.Bit(8), ir.Int(), ir.Int(32), ir.Int(12),
+        ir.Bool(), ir.EnumRef("op_e"), ir.Str())] == [
+        "bit", "bit", "bit [7:0]", "int", "int", "bit signed [11:0]",
+        "bit", "op_e", "string"]
+
+
+def test_task_pins_every_passed_value():
+    text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
+                            "p::seqr_t", rand_fields=(
+                                rf("len"), rf("op", ir.EnumRef("op_e")))))
+    assert "class c_lift_imp extends c_imp_base #(uvm_object);" in text
+    assert "virtual task psslift_s(input string inst, input bit [7:0] len, " \
+           "input op_e op);" in text
+    assert "seqr = psslift_find #(p::seqr_t)::at(inst);" in text
+    assert "len == local::len;" in text
+    assert "int'(op) == int'(local::op);" in text
+    assert "seq.start(seqr);" in text
+
+
+def test_chunked_args_are_stashed():
+    fields = tuple(rf(f"f{i}") for i in range(20))
+    text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
+                            None, rand_fields=fields))
+    assert "protected bit [7:0] psslift_s__f0;" in text
+    assert "virtual task psslift_s_args0(input bit [7:0] f0," in text
+    assert "f0 == local::psslift_s__f0;" in text
+    assert "f19 == local::f19;" in text
+    assert "seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(inst);" \
+        in text
+
+
+def test_getter_reads_last_started():
+    text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
+                            None, outputs=(Field("st", "bit[31:0]", "p::s",
+                                                 None, pss_type=ir.Bit(32)),)))
+    assert "protected p::s psslift_s__last;" in text
+    assert "psslift_s__last = seq;" in text
+    assert "virtual function bit [31:0] psslift_s_get_st();" in text
+    assert "return psslift_s__last.st;" in text
+    assert "if (!seq.randomize())" in text
+
+
+@pytest.mark.golden
+@pytest.mark.uvm
+@pytest.mark.skipif(not frontend.REPO_UVM.is_dir(), reason="packages/uvm/src absent")
+@pytest.mark.parametrize("name", sorted(model_cases.SV_CASES))
+def test_glue_golden(name):
+    path = model_cases.GOLDEN_SV / f"{name}.sv"
+    assert path.is_file(), f"no golden {path.name}; run: {REGEN}"
+    want = path.read_text(encoding="utf-8")
+    got = model_cases.SV_CASES[name][2]()
+    diff = "".join(difflib.unified_diff(
+        want.splitlines(True), got.splitlines(True), "golden", "written"))
+    assert got == want, f"{path.name} differs (regen only for an intended " \
+                        f"change: {REGEN}):\n{diff}"
+
+
+def _runtime_sv(tmp_path):
+    """The SV packages sv-api output depends on, in compile order, and the
+    include directory they need."""
+    eng = pytest.importorskip("zuspec.rt.eng")
+    bc = pytest.importorskip("zuspec.be.bc")
+    pssc = pytest.importorskip("pssc")
+    pssc_sv = Path(pssc.__file__).parent / "share" / "sv"
+    # pssvm_pkg.sv names a function `global`, an SV keyword slang rejects;
+    # compile a copy with it renamed until pssc renames it.
+    pssvm = tmp_path / "pssvm_pkg.sv"
+    pssvm.write_text(re.sub(r"\bglobal\(", "global_opt(",
+                            (pssc_sv / "pssvm_pkg.sv").read_text()))
+    files = [Path(eng.__path__[0]) / "share" / "sv" / "zsp_rt_bc_pkg.sv",
+             pssc_sv / "pssc_reg_pkg.sv", pssvm, pssc_sv / "pssvm_uvm_pkg.sv"]
+    return [str(f) for f in files], Path(bc.__path__[0]) / "share" / "sv"
+
+
+@pytest.mark.slow
+@pytest.mark.uvm
+@pytest.mark.skipif(not frontend.REPO_UVM.is_dir(), reason="packages/uvm/src absent")
+@pytest.mark.parametrize("name", sorted(model_cases.SV_CASES))
+def test_glue_elaborates(name, tmp_path):
+    """The golden glue, with UVM, the bench and pssc's SV API for the
+    matching PSS golden, elaborates with no error in pyslang."""
+    pssc = _pssc()
+    if pssc is None:
+        pytest.skip("pssc not installed")
+    pss, root, _build = model_cases.SV_CASES[name]
+    zbc, api = tmp_path / "m.zbc", tmp_path / "api.sv"
+    r = subprocess.run([pssc, "build", "--image", str(zbc), "--root", root,
+                        "--api", "--export-action", "*",
+                        str(pss_cases.GOLDEN_PSS / f"{pss}.pss")],
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr
+    r = subprocess.run([pssc, "sv-api", "-o", str(api), str(zbc)],
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stdout + r.stderr
+    runtime, incdir = _runtime_sv(tmp_path)
+    (tmp_path / f"{root}_lift_test.svh").write_text(sv_writer.host_test(root))
+    tpkg = tmp_path / f"{root}_lift_test_pkg.sv"
+    tpkg.write_text(sv_writer.wrap_test(root))
+    fe = frontend.load([f"+incdir+{incdir}", f"+incdir+{tmp_path}", *runtime,
+                        str(api), str(model_cases.BENCH_A),
+                        str(SHARE_SV / "psslift_pkg.sv"),
+                        str(model_cases.GOLDEN_SV / f"{name}.sv"), str(tpkg)])
+    assert [str(d) for d in fe.diags] == []
+
+
+def test_host_seq_runs_named_export():
+    text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
+                            None))
+    assert "class c_lift_host_seq extends uvm_sequence #(uvm_sequence_item);" \
+        in text
+    assert '$value$plusargs("psslift.export=%s", export_name)' in text
+    assert "vm = pssvm::load();" in text
+    assert "vm.add_listener(pssvm_uvm_listener::get());" in text
+    assert "root = c_rt::create(vm, new_imp());" in text
+    assert "vm.traverse(export_name);" in text
+
+
+def test_host_test_starts_host_seq():
+    text = sv_writer.host_test("c", "my_base_test")
+    assert "class c_lift_test extends my_base_test;" in text
+    assert "phase.raise_objection(this);" in text
+    assert "seq.start(null);" in text
+    pkg = sv_writer.wrap_test("c", ["my_tests_pkg"])
+    assert "import my_tests_pkg::*;" in pkg
+    assert '`include "c_lift_test.svh"' in pkg
+
+
+@pytest.mark.golden
+@pytest.mark.skipif(not frontend.REPO_UVM.is_dir(), reason="packages/uvm/src absent")
+@pytest.mark.parametrize("name", sorted(model_cases.FLOW_CASES))
+def test_flow_golden(name):
+    import yaml
+    path = model_cases.GOLDEN_FLOW / f"{name}.yaml"
+    assert path.is_file(), f"no golden {path.name}; run: {REGEN}"
+    got = model_cases.FLOW_CASES[name]()
+    assert got == path.read_text(encoding="utf-8"), \
+        f"{path.name} differs (regen only for an intended change: {REGEN})"
+    tasks = {t["name"]: t for t in yaml.safe_load(got)["package"]["tasks"]}
+    assert tasks["build"]["uses"] == "hdlsim.vlt.SimImage"
+    assert "psslift.export=${{ export }}" in tasks["run"]["with"]["plusargs"]

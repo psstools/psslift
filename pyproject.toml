@@ -1,0 +1,57 @@
+[build-system]
+# 77: `license = "Apache-2.0"` is a PEP 639 license expression only from
+# setuptools 77 (the same floor as pssc).
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "psslift"
+dynamic = ["version"]
+description = "psslift: lift a UVM testbench into PSS"
+authors = [
+  { name = "Matthew Ballance", email = "matt.ballance@gmail.com" },
+]
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+  # 12.1: pyslang.driver.Driver (filelists, +incdir+, +define+) and the
+  # bound-AST API psslift reads. <13: the AST API moves between majors.
+  # tests/unit/test_dependency_floors.py lists each API used.
+  "pyslang>=12.1,<13",
+  # 3.6: the release pssc is built against; psslift parses its own PSS
+  # output with it to check it.
+  "pssparser>=3.6",
+]
+
+[project.optional-dependencies]
+# pssc is a test-time dependency only: psslift never imports it
+# (tests/unit/test_layering.py); the tests run pssc on lifted output.
+test = [
+  "pssc",
+  "pytest",
+  "mypy",
+  # checks lift-report.json against docs/schemas/lift-report.schema.json
+  "jsonschema",
+]
+docs = ["sphinx", "sphinx-rtd-theme", "myst-parser"]
+
+[project.scripts]
+psslift = "psslift.cli:main"
+
+# pssc discovers this through its pssc.sources group (plan step P0); inert
+# until a pssc with that group is installed.
+[project.entry-points."pssc.sources"]
+psslift = "psslift.pssc_plugin:lift"
+
+[tool.setuptools.dynamic]
+version = {attr = "psslift.__version__.version"}
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+psslift = ["share/sv/*.sv", "share/sv/*.svh"]

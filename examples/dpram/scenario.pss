@@ -1,0 +1,33 @@
+// A cross-port scenario the UVM bench does not have, written against the
+// lifted model (dpram_env_c_lift.pss, from `dfm run lift`): port A bursts a
+// region; then port B reads it back while port A bursts a second region,
+// in parallel. The bench's scoreboard checks every read.
+// Run it: dfm run scenario
+extend component dpram_env_c {
+    action xport_burst_a {
+        rand bit[10] base;   // the region port A writes and port B reads
+        constraint c_base {
+            base[1:0] == 0;
+            (bit[32])base <= 512 - 16;
+        }
+        activity {
+            do dpram_agent_c::burst_write_seq_a with {
+                comp == this.comp.port_a;
+                base == this.base;
+                len == 4;
+            };
+            parallel {
+                repeat (i : 4) {
+                    do dpram_agent_c::read_seq_a with {
+                        comp == this.comp.port_b;
+                        (bit[32])raddr == (bit[32])this.base + 4 * i;
+                    };
+                }
+                do dpram_agent_c::burst_write_seq_a with {
+                    comp == this.comp.port_a;
+                    (bit[32])base >= 512;  // away from the region port B reads
+                };
+            }
+        }
+    }
+}

@@ -1,0 +1,74 @@
+# Command line
+
+```bash
+psslift --help
+psslift --version
+```
+
+Every subcommand reads a bench the same way:
+
+| Option | Meaning |
+|---|---|
+| `FILE ...` | SystemVerilog source files |
+| `-f FILELIST` | source files and options (`+incdir+`, `+define+`), as slang reads them |
+| `--uvm PATH` | the UVM library source tree (default `packages/uvm/src`) |
+| `--config TOML` | `psslift.toml` with names and choices |
+
+## `psslift uvm`
+
+Lift a UVM bench into PSS and SV glue.
+
+```bash
+psslift uvm -f bench.f --uvm packages/uvm/src --env bench_a_env --out lifted
+```
+
+| Option | Meaning |
+|---|---|
+| `-o DIR`, `--out DIR` | where the outputs go (default `psslift-out`) |
+| `--comp NAME` | without `--env`, the one PSS component that holds the actions; every output is named after it (default `lift_c`) |
+| `--top MODULE` | a top module for `flow.yaml`; repeat for several (default: the bench's top modules) |
+| `--export ACTION` | the action `flow.yaml` runs, such as `bus_agent_c::write_seq_a`; a lifted SV class (`bench_a_tb::vseq_mix`) names its action |
+| `--test-base CLASS` | the class the generated test extends (default `uvm_test`) |
+| `--test-import PKG` | a package the test package imports; repeat for several |
+| `--sim SIM` | the dv-flow simulator `flow.yaml` uses (default `vlt`, Verilator) |
+| `--engine {py,c}` | the PSS engine in the simulation: `py` (default), pssc's Python VM over pyhdl-if, or `c`, pssc's C engine over DPI-C (it cannot yet create the lifted model's root) |
+| `--strict` | exit 1 when the report has a `constraint` or `body` row to answer |
+| `--env CLASS` | the env (or test) whose component tree becomes the PSS root, `<env>_c`; each action goes in the component of the agent it runs on, and every output is named after the root |
+| `--root-inst PATH` | the UVM instance path of `--env` (default `uvm_test_top.env`) |
+
+It writes, in `DIR`:
+
+| File | What it is |
+|---|---|
+| `<comp>_lift.pss` | the lifted actions ([rules](rules.md)) |
+| `<comp>_lift_glue_pkg.sv`, `<comp>_lift_test.svh`, `<comp>_lift_test_pkg.sv` | the [SV glue](glue.md), host sequence and test |
+| `flow.yaml` | a dv-flow flow that builds the PSS image and runs the test |
+| `lift-report.json`, `lift-report.md`, `psslift.toml.suggested` | the [lift report](report.md) |
+
+`flow.yaml` is left out, with a message, when the bench has no top module
+and no `--top` is given, or when pssc is not installed to name its runtime.
+`psslift.toml` is read from the current directory unless `--config` names
+another; source locations in the outputs are relative to the current
+directory.
+
+Exit status: 0 when the outputs are written; 1 when the bench does not
+elaborate (only the report is written), `psslift.toml` is not valid, or
+`--strict` finds rows to answer.
+
+## `psslift observe`
+
+Build the observer package and report on what a test run did.
+
+```bash
+psslift observe -f bench.f --out observed
+```
+
+## `psslift explore`
+
+Write an `explore.pss` that randomizes over the lifted actions.
+
+```bash
+psslift explore -f bench.f --env my_env -o lifted
+```
+
+`observe` and `explore` are not built yet; they exit with status 2.

@@ -1,0 +1,215 @@
+"""Plan P1d.1-2: lifted actions of Bench A run under Verilator through the
+flow.yaml ``psslift uvm`` writes, and every item they send passes the
+bench's own constraint check (bench_a_tb.sv ``bus_driver::check_item``).
+P1d.3: lifted runs spread each field's values as the bench's own sequence
+does when run natively (bench_a_tb.sv ``native_test``) on the same build.
+P1d.4: a constraint deleted from the lifted PSS shows up in the run as the
+glue's PSSLIFT refusal, not as a silently pinned randomize.
+P2.6: an action constrained to one of the env's two agents runs only on
+that agent's sequencer; ``+psslift.root=`` moves the lookup to another env.
+P3a.6: the lifted virtual sequence vseq_mix starts its sequences on the
+same sequencers, in the same order, as vseq_mix run natively (``vseq_test``).
+Logs stay under ``tmp_path``."""
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+BENCH = ROOT / "tests" / "fixtures" / "bench_a"
+BIN = Path(sys.executable).parent
+VLT = ROOT / "packages" / "verilator" / "bin"
+
+pytestmark = pytest.mark.sim
+COUNT = 20
+
+
+def _path():
+    return os.pathsep.join([str(BIN), str(VLT), os.environ.get("PATH", "")])
+
+
+def _run(out, env, **params):
+    """Run the flow's ``run`` task with *params* (``-D k=v``); the sim log.
+    dfm reruns only the run task when just its parameters change; each
+    call must use parameters not run before in *out*."""
+    args = [a for k, v in params.items() for a in ("-D", f"{k}={v}")]
+    with open(out / "dfm.log", "a") as f:
+        dfm = subprocess.run([str(BIN / "dfm"), "run", *args, "run"], cwd=out,
+                             env=env, stdout=f, stderr=subprocess.STDOUT,
+                             timeout=900)
+    assert dfm.returncode == 0, f"dfm failed; see {out / 'dfm.log'}"
+    return (out / "rundir" / "bench_a_env_c_lift.run" / "sim.log").read_text()
+
+
+def _lift(out, export):
+    """Lift Bench A's *export* into *out*; the env to run its flow with."""
+    if shutil.which("verilator", path=_path()) is None:
+        pytest.skip("no verilator")
+    toml = out / "psslift.toml"
+    toml.write_text("")
+    env = dict(os.environ, PATH=_path(),
+               PYTHONPATH=str(ROOT / "src"))
+    lift = subprocess.run(
+        [sys.executable, "-m", "psslift", "uvm",
+         str(BENCH / "bench_a.sv"), str(BENCH / "bench_a_tb.sv"),
+         "--config", str(toml), "--env", "bench_a_env",
+         "--top", "bench_a_top", "--export", export,
+         "--test-base", "bench_a_tb::bench_a_base_test",
+         "--test-import", "bench_a_tb", "-o", str(out)],
+        env=env, capture_output=True, text=True)
+    (out / "lift.log").write_text(lift.stdout + lift.stderr)
+    assert lift.returncode == 0, lift.stderr
+    return env
+
+
+@pytest.fixture(scope="module",
+                params=["bus_agent_c::write_seq_a", "bus_agent_c::read_seq_a"])
+def lifted(request, tmp_path_factory):
+    """(export, out dir, env, log of one run of the export COUNT times)."""
+    out = tmp_path_factory.mktemp("bench_a_vlt")
+    env = _lift(out, request.param)
+    return request.param, out, env, _run(out, env, count=COUNT)
+
+
+@pytest.fixture(scope="module")
+def run_log(lifted):
+    return lifted[3]
+
+
+def test_builds_and_starts(run_log):
+    assert "Running test bench_a_env_c_lift_test" in run_log
+
+
+# The default engine is pyvm (pyhdl-if); the C engine does not yet serve the
+# new_obj that pssc's typed API makes its root with.
+def test_drives_items(run_log):
+    assert "UVM_FATAL :    0" in run_log and "UVM_ERROR :    0" in run_log
+    assert f"{COUNT} items driven" in run_log
+
+
+def test_items_pass_bench_check(run_log):
+    assert "BUS_CHECK" not in run_log
+
+
+# The fields each sequence sets, as the driver prints them (BUS_ITEM lines).
+FIELDS = {"bus_agent_c::write_seq_a": ("addr", "data", "count"),
+          "bus_agent_c::read_seq_a": ("addr",)}
+ITEM = re.compile(r"\[BUS_ITEM\] \S+ op=\w+ addr='h(?P<addr>[0-9a-f]+) "
+                  r"data='h(?P<data>[0-9a-f]+)(?: count=(?P<count>\d+))?")
+
+
+def _values(log, fields):
+    rows = [m.groupdict() for m in ITEM.finditer(log)]
+    return {f: [int(r[f], 10 if f == "count" else 16) for r in rows]
+            for f in fields}
+
+
+# Each top-level traversal of one VM gets the same values, so the lifted
+# side runs once per seed (+pssvm.seed=1..COUNT); natively, COUNT runs in
+# one simulation. Same spread: every value legal (BUS_CHECK) and, per
+# field, at least half as many distinct values as the native runs give.
+def test_value_spread_matches_native(lifted):
+    export, out, env, _ = lifted
+    fields = FIELDS[export]
+    native = _values(_run(out, env, test="native_test", count=COUNT), fields)
+    lift = {f: [] for f in fields}
+    for seed in range(1, COUNT + 1):
+        log = _run(out, env, seed=seed)
+        assert "BUS_CHECK" not in log and "UVM_ERROR :    0" in log
+        for f, v in _values(log, fields).items():
+            lift[f] += v
+    for f in fields:
+        assert len(native[f]) == len(lift[f]) == COUNT, f
+        n, l = len(set(native[f])), len(set(lift[f]))
+        assert 2 * l >= n, f"{f}: {l} distinct lifted values, {n} native"
+    if "count" in fields:
+        assert set(lift["count"]) <= set(range(1, 9))
+
+
+# With c_count gone from the lifted model, PSS picks count from all of
+# bit[32]; the bench's c_count ([1:8]) then refuses the pinned randomize,
+# and the glue reports it as a PSSLIFT error naming the values.
+def test_deleted_constraint_is_refused(tmp_path):
+    env = _lift(tmp_path, "bus_agent_c::write_seq_a")
+    pss = tmp_path / "bench_a_env_c_lift.pss"
+    text = pss.read_text()
+    cut = re.sub(r"\n\s*constraint c_count \{[^}]*\}", "", text)
+    assert cut != text, "no c_count in the lifted PSS"
+    pss.write_text(cut)
+    log = _run(tmp_path, env, count=5)
+    assert "a constraint of write_seq refused the PSS values" in log
+    assert "UVM_ERROR :    0" not in log
+
+
+# The env has two bus agents (bench_a_tb.sv bench_a_env.agent, .agent2); a
+# compound action added to the lifted root constrains write_seq_a's comp to
+# one of them, and only that agent's driver sees the items.
+STEER = """
+extend component bench_a_env_c {{
+    action steer_a {{
+        activity {{
+            do bus_agent_c::write_seq_a with {{ comp == this.comp.{agent}; }};
+        }}
+    }}
+}}
+"""
+
+
+@pytest.mark.parametrize("agent,other", [("agent2", "agent"),
+                                         ("agent", "agent2")])
+def test_steered_to_one_agent(tmp_path, agent, other):
+    env = _lift(tmp_path, "bus_agent_c::write_seq_a")
+    with open(tmp_path / "bench_a_env_c_lift.pss", "a") as f:
+        f.write(STEER.format(agent=agent))
+    log = _run(tmp_path, env, export="bench_a_env_c::steer_a", count=5)
+    assert f"[BUS_ITEM] uvm_test_top.env.{agent}.drv " in log
+    assert f"uvm_test_top.env.{other}.drv " not in log
+    assert "UVM_ERROR :    0" in log
+
+
+# +psslift.root= (flow param root) looks each sequencer up under another env
+# instance than the lifted uvm_test_top.env; Bench A has no second env, so
+# the run must stop at the moved path.
+def test_root_override_moves_the_lookup(tmp_path):
+    env = _lift(tmp_path, "bus_agent_c::write_seq_a")
+    with open(tmp_path / "bench_a_env_c_lift.pss", "a") as f:
+        f.write(STEER.format(agent="agent2"))
+    log = _run(tmp_path, env, export="bench_a_env_c::steer_a",
+               root="uvm_test_top.other")
+    assert "no component at 'uvm_test_top.other.agent2.seqr'" in log
+    assert "[BUS_ITEM]" not in log
+
+
+# P3a.6: vseq_mix (bench_a_tb.sv) lifts to a compound action whose activity
+# starts write_seq on agent and read_seq on agent2 in parallel n times, then
+# maybe a write on agent2, then a write or read on agent. Each item becomes
+# a token (agent a/b, op W/R, 1 for count=1); every traversal, lifted or
+# native, must spell one vseq_mix body, in order.
+TOKEN = re.compile(r"\[BUS_ITEM\] uvm_test_top\.env\.agent(2?)\.drv op=(\w)\w*"
+                   r" addr='h[0-9a-f]+ data='h[0-9a-f]+(?: count=(\d+))?")
+VSEQ = r"(?:(?:aW1 bR |bR aW1 ){1,3}(?:bW\d? )?a[WR]\d? )"
+
+
+def _tokens(log):
+    return "".join(f"{'b' if m[1] else 'a'}{m[2]}{'1' if m[3] == '1' else ''} "
+                   for m in TOKEN.finditer(log))
+
+
+def test_vseq_order_and_counts_match_native(tmp_path):
+    env = _lift(tmp_path, "bench_a_tb::vseq_mix")
+    native = _tokens(_run(tmp_path, env, test="vseq_test", count=COUNT))
+    assert re.fullmatch(VSEQ + f"{{{COUNT}}}", native), native
+    lift = ""
+    for seed in range(1, COUNT + 1):
+        log = _run(tmp_path, env, seed=seed, count=1)
+        assert "UVM_ERROR :    0" in log and "BUS_CHECK" not in log
+        toks = _tokens(log)
+        assert re.fullmatch(VSEQ, toks), f"seed {seed}: {toks}"
+        lift += toks
+    # Every (sequencer, op) native runs use, the lifted runs use too.
+    kinds = lambda s: {t.rstrip("1") for t in s.split()}
+    assert kinds(native) == kinds(lift) == {"aW", "bR", "bW", "aR"}

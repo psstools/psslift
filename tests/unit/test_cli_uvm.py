@@ -1,0 +1,155 @@
+"""``psslift uvm`` end to end on Bench A: every design §7 output is written
+into ``--out``, and ``--strict`` turns rows to answer into exit status 1."""
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from psslift import cli
+from psslift.lift import flow_writer
+
+ROOT = Path(__file__).resolve().parents[2]
+BENCH_A = ROOT / "tests" / "fixtures" / "bench_a" / "bench_a.sv"
+GOLDEN = ROOT / "tests" / "golden"
+COMP = "bus_agent_c"
+OUTPUTS = [f"{COMP}_lift.pss", f"{COMP}_lift_glue_pkg.sv",
+           f"{COMP}_lift_test.svh", f"{COMP}_lift_test_pkg.sv",
+           "lift-report.json", "lift-report.md", "psslift.toml.suggested"]
+
+
+def _has_pssc() -> bool:
+    try:
+        flow_writer.pssc_paths()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return True
+
+
+def _body(p: Path) -> str:
+    """*p* without its first (header) line."""
+    return p.read_text().split("\n", 1)[1]
+
+
+@pytest.fixture(scope="module")
+def lifted(tmp_path_factory):
+    out = tmp_path_factory.mktemp("lifted")
+    rc = cli.main(["uvm", str(BENCH_A), "--comp", COMP, "-o", str(out),
+                   "--config", str(out / "none.toml"),
+                   "--top", "bench_a_top",
+                   "--export", f"{COMP}::write_seq_a"])
+    return rc, out
+
+
+def test_writes_every_output(lifted):
+    rc, out = lifted
+    assert rc == 0
+    for name in OUTPUTS:
+        assert (out / name).is_file(), name
+
+
+def test_glue_matches_the_golden(lifted):
+    _, out = lifted
+    assert _body(out / f"{COMP}_lift_glue_pkg.sv") == \
+        _body(GOLDEN / "sv" / "bench_a_glue.sv")
+
+
+def test_report_names_every_sequence(lifted):
+    _, out = lifted
+    rep = json.loads((out / "lift-report.json").read_text())
+    names = {c["cls"] for c in rep["classes"]}
+    assert "bench_a::write_seq" in names
+
+
+@pytest.mark.skipif(not _has_pssc(), reason="pssc is not installed")
+def test_flow_names_the_bench_and_top(lifted):
+    _, out = lifted
+    flow = (out / "flow.yaml").read_text()
+    assert f"base: {BENCH_A.parent}" in flow
+    assert "top: [bench_a_top]" in flow
+    assert f'value: "{COMP}::write_seq_a"' in flow
+
+
+def test_strict_fails_on_rows_to_answer(tmp_path, capsys):
+    rc = cli.main(["uvm", str(BENCH_A), "--comp", COMP, "-o", str(tmp_path),
+                   "--config", str(tmp_path / "none.toml"), "--top", "t",
+                   "--strict"])
+    assert rc == cli.FAILED
+    assert "--strict" in capsys.readouterr().err
+    assert (tmp_path / f"{COMP}_lift.pss").is_file()
+
+
+def test_a_bench_that_does_not_elaborate_writes_only_the_report(tmp_path):
+    rc = cli.main(["uvm", str(tmp_path / "missing.sv"), "-o", str(tmp_path / "o"),
+                   "--config", str(tmp_path / "none.toml")])
+    assert rc == cli.FAILED
+    assert sorted(p.name for p in (tmp_path / "o").iterdir()) == \
+        ["lift-report.json", "lift-report.md", "psslift.toml.suggested"]
+
+
+def test_a_bad_config_fails(tmp_path, capsys):
+    bad = tmp_path / "psslift.toml"
+    bad.write_text("colour = 1\n")
+    rc = cli.main(["uvm", str(BENCH_A), "-o", str(tmp_path / "o"),
+                   "--config", str(bad)])
+    assert rc == cli.FAILED
+    assert "unknown key" in capsys.readouterr().err
+
+
+BENCH_A_TB = BENCH_A.parent / "bench_a_tb.sv"
+
+
+@pytest.fixture(scope="module")
+def lifted_env(tmp_path_factory):
+    out = tmp_path_factory.mktemp("lifted_env")
+    with pytest.MonkeyPatch.context() as mp:   # report paths as the golden's
+        mp.chdir(BENCH_A.parent)
+        rc = cli.main(["uvm", str(BENCH_A), str(BENCH_A_TB), "--env",
+                       "bench_a_env", "-o", str(out), "--config",
+                       str(out / "none.toml"), "--top", "bench_a_top",
+                       "--export", "bench_a_tb::vseq_mix"])
+    return rc, out
+
+
+def test_env_writes_the_component_tree(lifted_env):
+    rc, out = lifted_env
+    assert rc == 0
+    assert _body(out / "bench_a_env_c_lift.pss") == \
+        _body(GOLDEN / "pss" / "bench_a_env.pss")
+
+
+def test_env_glue_finds_the_sequencer_under_the_agent(lifted_env):
+    _, out = lifted_env
+    glue = (out / "bench_a_env_c_lift_glue_pkg.sv").read_text()
+    assert "psslift_find #(bench_a::bus_sequencer)::at(psslift_root::map(" \
+        "{inst, \".seqr\"}, \"uvm_test_top.env\"));" in glue
+
+
+def test_env_glue_starts_a_vseq_on_the_virtual_sequencer(lifted_env):
+    _, out = lifted_env
+    glue = (out / "bench_a_env_c_lift_glue_pkg.sv").read_text()
+    assert "psslift_find #(bench_a_tb::bench_a_vseqr)::at(psslift_root::map(" \
+        "{inst, \".vseqr\"}, \"uvm_test_top.env\"));" in glue
+    assert "psslift_vseq_mix" not in glue    # compound: no glue task
+
+
+def test_env_report_locates_the_refused_body_node(lifted_env):
+    _, out = lifted_env
+    rep = json.loads((out / "lift-report.json").read_text())
+    (row,) = [r for r in rep["rows"] if r["cls"] == "bench_a_tb::vseq_fallback"]
+    assert row["category"] == "body"
+    assert row["loc"]["line"] == 113 and "delay" in row["reason"]
+
+
+@pytest.mark.skipif(not _has_pssc(), reason="pssc is not installed")
+def test_env_export_of_a_sequence_class_names_its_action(lifted_env):
+    _, out = lifted_env
+    assert 'value: "bench_a_env_c::vseq_mix_a"' in \
+        (out / "flow.yaml").read_text()
+
+
+def test_env_unknown_class_fails(tmp_path, capsys):
+    rc = cli.main(["uvm", str(BENCH_A), "--env", "no_such_env",
+                   "-o", str(tmp_path), "--config", str(tmp_path / "none.toml")])
+    assert rc == cli.FAILED
+    assert "no_such_env" in capsys.readouterr().err

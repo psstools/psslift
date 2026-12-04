@@ -1,0 +1,134 @@
+"""psslift.frontend: filelists, options, compilation, elaboration rows
+(plan P1a)."""
+import os
+import pathlib
+
+import pytest
+
+from psslift import frontend
+from psslift.frontend import load, read_inputs
+from psslift.loc import Loc
+
+
+def _w(path: pathlib.Path, text: str) -> pathlib.Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+@pytest.fixture
+def bench(tmp_path):
+    """A package whose parameter needs an include dir and two defines."""
+    _w(tmp_path / "inc" / "defs.svh", "`define W 8\n")
+    _w(tmp_path / "rtl" / "a.sv",
+       '`include "defs.svh"\n'
+       "package p;\n"
+       "  localparam int X = `W + `VAL;\n"
+       "  localparam string S = `STR;\n"
+       "endpackage\n")
+    return tmp_path
+
+
+def _param(fe, name):
+    return fe.compilation.getPackage("p").find(name).value
+
+
+def test_nested_filelists_cwd_relative(bench):
+    _w(bench / "rtl" / "a.f", "+incdir+inc  // comment\nrtl/a.sv\n")
+    _w(bench / "top.f", "# top\n-f rtl/a.f\n+define+VAL=3+STR=\"s\"\n")
+    fe = load(["-f", "top.f"], uvm=None, cwd=bench)
+    assert fe.diags == []
+    assert fe.inputs.files == [str(bench / "rtl" / "a.sv")]
+    assert fe.inputs.incdirs == [str(bench / "inc")]
+    assert str(_param(fe, "X")) == "11"
+
+
+def test_dash_F_is_relative_to_the_filelist(bench):
+    _w(bench / "rtl" / "a.f", "+incdir+../inc\na.sv\n")
+    fe = load(["-F", "rtl/a.f", "-D", "VAL=1", '-DSTR="x"'], uvm=None, cwd=bench)
+    assert fe.diags == []
+    assert str(_param(fe, "X")) == "9"
+
+
+def test_define_value_with_spaces(bench):
+    fe = load(["+incdir+inc", "rtl/a.sv", "+define+VAL=0",
+               '-D', 'STR="a b"'], uvm=None, cwd=bench)
+    assert fe.ok, [str(r) for r in fe.diags]
+    assert str(_param(fe, "S")) == '"a b"'
+
+
+def test_env_vars_expand(bench, monkeypatch):
+    monkeypatch.setenv("BENCH", str(bench))
+    inputs = read_inputs(["$BENCH/rtl/a.sv", "+incdir+${BENCH}/inc"], cwd="/")
+    assert inputs.files == [str(bench / "rtl" / "a.sv")]
+    assert inputs.incdirs == [str(bench / "inc")]
+    assert inputs.rows == []
+
+
+def test_missing_file_is_located_at_its_filelist_line(bench):
+    f = _w(bench / "top.f", "+incdir+inc\n\n  rtl/gone.sv\n")
+    fe = load(["-f", "top.f"], uvm=None, cwd=bench)
+    (row,) = fe.diags
+    assert row.category == "elaboration" and row.severity == "error"
+    assert row.reason == "source file not found: rtl/gone.sv"
+    assert row.loc == Loc(str(f), 3, 3)
+    assert not fe.ok
+
+
+def test_missing_filelist_and_incdir(bench):
+    rows = read_inputs(["-f", "nope.f", "+incdir+nodir", "+foo"], cwd=bench).rows
+    assert [(r.severity, r.reason.split(":")[0]) for r in rows] == [
+        ("error", "filelist not found"),
+        ("warning", "include directory not found"),
+        ("warning", "option ignored"),
+    ]
+
+
+def test_filelist_cycle_is_reported(bench):
+    _w(bench / "loop.f", "-f loop.f\n")
+    rows = read_inputs(["-f", "loop.f"], cwd=bench).rows
+    assert len(rows) == 1 and "nested deeper" in rows[0].reason
+
+
+def test_compile_error_becomes_row_at_macro_call_site(tmp_path):
+    src = _w(tmp_path / "bad.sv",
+             "`define SET(x) x = 1\n"
+             "module m; initial begin `SET(zz); end endmodule\n")
+    fe = load([str(src)], uvm=None)
+    (row,) = fe.diags
+    assert row.category == "elaboration"
+    assert "zz" in row.reason
+    assert row.loc.file == str(src) and row.loc.line == 2
+    assert row.loc.macro == "SET"
+
+
+def test_no_sources():
+    fe = load([], uvm=None)
+    assert fe.compilation is None
+    assert [r.reason for r in fe.diags] == ["no source files"]
+
+
+def test_uvm_path_missing_package(tmp_path):
+    src = _w(tmp_path / "m.sv", "module m; endmodule\n")
+    fe = load([str(src), "--uvm", str(tmp_path)])
+    assert any("uvm_pkg.sv" in r.reason for r in fe.diags)
+
+
+@pytest.mark.uvm
+@pytest.mark.skipif(not frontend.REPO_UVM.is_dir(), reason="packages/uvm/src absent")
+def test_default_uvm_compiles_a_sequence(tmp_path):
+    src = _w(tmp_path / "seq.sv",
+             "`include \"uvm_macros.svh\"\n"
+             "package s; import uvm_pkg::*;\n"
+             "  class item extends uvm_sequence_item; `uvm_object_utils(item)\n"
+             "    function new(string name = \"item\"); super.new(name); endfunction\n"
+             "  endclass\n"
+             "  class seq extends uvm_sequence #(item); `uvm_object_utils(seq)\n"
+             "    function new(string name = \"seq\"); super.new(name); endfunction\n"
+             "  endclass\n"
+             "endpackage\n")
+    fe = load([str(src)])
+    assert fe.ok, [str(r) for r in fe.diags]
+    assert fe.inputs.uvm == os.path.normpath(str(frontend.REPO_UVM))
+    assert fe.inputs.files[0:1] == [str(src)]       # UVM is not a user file
+    assert fe.compilation.getPackage("s").find("seq") is not None
