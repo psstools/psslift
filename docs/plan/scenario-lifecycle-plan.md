@@ -11,7 +11,7 @@ Agreed with the owner on 2026-12-23. This file is the hand-over between sessions
 - [x] 4. `get_context()` in PSS, `sv-api` argument, component-write refusal
 - [x] 5. Process-to-context map, `pssvm::get_context()`, `stim_id()`
 - [x] 6. pss-uvm-pkg, psslift, wb_dma example
-- [ ] 7. Full regressions and wb_dma scenarios
+- [x] 7. Full regressions and wb_dma scenarios
 
 ## Lifecycle
 1. **`create()`** builds and initializes the component tree: register bases, probed configuration, handles into the bench. The result is the **initial tree**, and actions never change it.
@@ -152,3 +152,4 @@ Paths are under `packages/` unless they start with `docs/`. These are git repos 
 - 2026-12-23: step 3 done in both engines and the SV run loop: a call from the process serving a request reaches that request's scenario.
 - 2026-12-23: step 6 done for pss-uvm-pkg and psslift: component handles are `chandle` in SV, and sequences sharing one model overlap. The lifted benches' simulations all pass. The wb_dma example is next.
 - 2026-12-23: step 6 done: each scenario of pssc's wb_dma example registers its context, and the bench calls `irq(ctxt)` in every running one. Tested with a device stub on both engines; the example's UVM bench cannot be built on this host, so its env, adapter and sequence edits are uncompiled. Step 7 is next.
+- 2026-12-23: step 7 done. All five repos have no failure the baseline lacks, except pssc's `test_the_same_seed_reproduces_the_same_run`, which compares printed run times (0.00s against 0.01s) and fails by chance. The lifted wb_dma bench gives the same transfer and word counts as before the change on all 22 runs of pss-uvm-pkg-plan.md §5.5.
