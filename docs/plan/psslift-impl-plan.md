@@ -245,7 +245,7 @@ psslift/
       report.py            # lift-report.json/.md, schema version
       explore.py           # §13 explore.pss
     pssc_plugin.py         # pssc.sources contributor (§7.3)
-    share/sv/              # static SV: psslift_find, psslift_pkg, observer pkg (O1)
+    share/sv/              # static SV: observer pkg (O1)
     observe/               # O1/O2 python side: trace reader, report, induction
   tests/
     unit/  model/  lift/  golden/  sim/  plugin/  docs/
@@ -401,6 +401,9 @@ row with a lifted example quoted verbatim from a golden (doc-example test).
 
 ### P1c — Glue, host sequence, report, flow template
 
+(Since 2026-12-23 the glue is built on pss-uvm-pkg, and `psslift_pkg.sv` is
+gone: `pss-uvm-pkg-plan.md` §2.)
+
 **Build**
 - `lift/sv_writer.py`: `<env>_lift_glue_pkg.sv` per design §7.1 —
   `class <env>_lift_imp extends <root>_imp_base #(uvm_object)`; one task per
@@ -525,7 +528,7 @@ the expectation-gap risk (design §12).
   constraint, reg accesses as segments (until P4/P5).
 - Segment naming per ruling 7 (`<test>_s<N>_a`; honour `// psslift: name`).
 - `sv_writer.py`: per-segment class holding a handle to the test/component
-  (`psslift_find`), body pasted **verbatim** with `` `line `` directives
+  (`pss_uvm_handle`), body pasted **verbatim** with `` `line `` directives
   pointing to the original file/line so errors and `uvm_info` locate in the
   user's source; generated test `extends` the user's test so
   `build_phase` config is in force.

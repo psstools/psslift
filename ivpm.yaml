@@ -26,8 +26,9 @@ package:
     # unpacked to packages/uvm/src.
     - name: uvm
       url: https://www.accellera.org/images/downloads/standards/uvm/UVM-1800.2-2020.3.1.tar.gz
-    # pyvm, pssc's Python VM, runs in the simulator over pyhdl-if (the
-    # default `psslift uvm --engine py`; owner, 2026-12-02).
+    # pyvm, pssc's Python VM, runs in the simulator over pyhdl-if, for
+    # `psslift uvm --engine py` (the default is the C engine; owner,
+    # 2026-12-23).
     - name: pyhdl-if
       src: pypi
     - name: pytest

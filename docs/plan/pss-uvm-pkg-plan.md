@@ -61,13 +61,16 @@ These win over anything below that says otherwise.
    goldens in the same change and review the diff; update the dpram README,
    `docs/quickstart.md`, `docs/rules.md`; check that
    `examples/dpram/scenario.pss` still works against the leaf actions.
+9. **The C engine is the default** (`--engine c`); running Python in the
+   simulation was a temporary patch. `--engine py` stays, with the limits of
+   §5.4.
 
 ## 1. Status
 
 | Step | Deliverable | Status |
 |---|---|---|
 | Q0 | Baseline test results; static lift of bench-up; gap table (§5) | done |
-| Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | in progress: getters, sequence start and engine check done (§5.4); pss-uvm-pkg next |
+| Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | code and docs done; the simulations on the new glue decide |
 | Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | todo |
 | Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | todo |
 | Q3 | Fixture bench B; bench-up sequence idioms | todo |
@@ -77,6 +80,8 @@ These win over anything below that says otherwise.
 
 Log (newest first):
 
+- 2026-12-23: Q1, glue and flow on pss-uvm-pkg (§2, marked "done"); C engine
+  the default (§0.1 item 9); `psslift_pkg.sv` deleted. One pssc defect: §7.
 - 2026-12-23: Q1, engine check. Both engines run a lifted model; only `c` runs
   all of pss-uvm-pkg (§5.4). Changing the default is put to the owner.
 - 2026-12-23: Q1, first part. Getters are tasks with an `output status`, as
@@ -97,18 +102,18 @@ Read `packages/pss-uvm-pkg/docs/user-guide.md` first; its example
 
 | psslift today | On pss-uvm-pkg |
 |---|---|
-| `<root>_lift_imp extends <root>_imp_base #(uvm_object)` | extends `pss_uvm_imp #(<root>_imp_base #(uvm_object))` |
+| `<root>_lift_imp extends <root>_imp_base #(uvm_object)` | extends `pss_uvm_imp #(<root>_imp_base #(uvm_object))` (done) |
 | `string inst` per component, set by the root's `init_down`, passed to every import | component extends `uvm_component_c`; parent sets `fullname`; imports take `chandle` (`comp.component_h`) |
-| `psslift_find #(T)::at(path)` | `pss_uvm_handle #(T)::get(handle)` |
-| `psslift_root::map`, `+psslift.root=` | `imp.set_root(env)`, with `fullname` relative to it. Keep the plusarg working: it selects the component given to `set_root` |
-| `read8`..`write64` stubs that `uvm_fatal` | the router in `pss_uvm_imp` (`use_reg_block`, `use_bus`, `add_backend`) |
-| generated `<root>_lift_host_seq` body (load, listener, create, traverse) | `pss_uvm_load` and `pss_uvm_host_seq #(<root>_exp_if)`; keep `+psslift.export=` and `+psslift.count=` |
-| `src/psslift/share/sv/psslift_pkg.sv` | removed once nothing uses it |
+| `psslift_find #(T)::at(path)` | `pss_uvm_handle #(T)::get(handle)` (done; the handle still comes from a path until Q2) |
+| `psslift_root::map`, `+psslift.root=` | `imp.set_root(env)`, with `fullname` relative to it. Keep the plusarg working: it selects the component given to `set_root` (done) |
+| `read8`..`write64` stubs that `uvm_fatal` | the router in `pss_uvm_imp` (`use_reg_block`, `use_bus`, `add_backend`) (done) |
+| generated `<root>_lift_host_seq` body (load, listener, create, traverse) | `pss_uvm_load` and `pss_uvm_host_seq #(<root>_exp_if)`; keep `+psslift.export=` and `+psslift.count=` (done) |
+| `src/psslift/share/sv/psslift_pkg.sv` | removed (done) |
 
 Known traps:
 
-- **Engine.** `psslift uvm --engine` defaults to `py` (pyvm; owner decision of
-  2026-12-02). pss-uvm-pkg is tested with Verilator and pssc's **C engine
+- **Engine.** (Settled: §0.1 item 9.) `psslift uvm --engine` defaulted to `py`
+  (pyvm; owner decision of 2026-12-02). pss-uvm-pkg is tested with Verilator and pssc's **C engine
   only**. Try `py` in Q1. If it does not work, find out why; changing the
   default is the owner's decision, so ask, with the evidence, and go on with
   `--engine c` meanwhile. (Tried: §5.4.)
@@ -123,7 +128,8 @@ Known traps:
   generating one.
 - **Finding the package.** The generated flow and CLI must locate pss-uvm-pkg's
   `src/pss` and `src/sv` for a user, not only in this checkout. It is not a
-  Python package today. Decide the mechanism in Q1 and document it.
+  Python package today. (Done: `--pss-uvm`, `$PSS_UVM`, then
+  `packages/pss-uvm-pkg`; `docs/cli.md`.)
 
 ## 3. Goal 2: the bench-up style
 
@@ -358,4 +364,12 @@ does not.
 
 ## 7. Requests to other repositories
 
-(none yet)
+None sent. Found:
+
+- **pssc 0.8.0, `pssc sv-api`: illegal SV for an import that returns a string.**
+  The default body in `<root>_imp_base` says `status = 0;` (task) and
+  `return 0;` (function) for a `string` result; it should be `""`. slang refuses
+  it ("no implicit conversion from 'int' to 'string'"); Verilator accepts it.
+  Seen on every model built with `pss_uvm_pkg.pss` (`pss_uvm_cfg_str`,
+  `pss_uvm_cfg_str_s`). `test_glue_elaborates` ignores just that message, in
+  just that file; remove the filter when pssc is fixed.

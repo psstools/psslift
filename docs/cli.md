@@ -43,7 +43,8 @@ psslift uvm -f bench.f --uvm packages/uvm/src --env bench_a_env --out lifted
 | `--test-base CLASS` | the class the generated test extends (default `uvm_test`) |
 | `--test-import PKG` | a package the test package imports; repeat for several |
 | `--sim SIM` | the dv-flow simulator `flow.yaml` uses (default `vlt`, Verilator) |
-| `--engine {py,c}` | the PSS engine in the simulation: `py` (default), pssc's Python VM over pyhdl-if, or `c`, pssc's C engine over DPI-C, with no Python in the simulator |
+| `--engine {c,py}` | the PSS engine in the simulation: `c` (default), pssc's C engine over DPI-C, with no Python in the simulator, or `py`, pssc's Python VM over pyhdl-if ([limits](#the-python-engine)) |
+| `--pss-uvm DIR` | the [pss-uvm-pkg](https://github.com/psstools/pss-uvm-pkg) source tree `flow.yaml` compiles (default: `$PSS_UVM`, else `packages/pss-uvm-pkg` in the current directory or one above it, else in psslift's own checkout) |
 | `--strict` | exit 1 when the report has a `constraint` or `body` row to answer |
 | `--env CLASS` | the env (or test) whose component tree becomes the PSS root, `<env>_c`; each action goes in the component of the agent it runs on, and every output is named after the root |
 | `--root-inst PATH` | the UVM instance path of `--env` (default `uvm_test_top.env`) |
@@ -66,6 +67,16 @@ directory.
 Exit status: 0 when the outputs are written; 1 when the bench does not
 elaborate (only the report is written), `psslift.toml` is not valid, or
 `--strict` finds rows to answer.
+
+### The Python engine
+
+`--engine py` runs a lifted model, but not everything pss-uvm-pkg offers to PSS
+you add to it:
+
+- No import can be called while the model is built. A component that extends
+  `uvm_component_c`, or that reads `pss_uvm_cfg_int_s` in `init_down`, stops
+  with `construct-yield` and the model is not created.
+- The UVM verbosity does not decide which PSS messages are shown.
 
 ## `psslift observe`
 

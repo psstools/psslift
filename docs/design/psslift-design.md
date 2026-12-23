@@ -471,7 +471,7 @@ The rule for a test or a component phase is therefore different from §6.6:
    in body order, with the source line range in a comment) whose `exec body`
    calls one import, `psslift_<test>_s<N>(...)`. The glue implements it with
    the segment's statements **verbatim**, inside a generated class that
-   holds a handle to the test or component instance (`psslift_find`), so
+   holds a handle to the test or component instance (`pss_uvm_handle`), so
    `env.m_agent`, `regmodel.ctrl` and `m_sequencer` resolve as they did.
    Nothing is rewritten; a `` `uvm_info `` keeps its id and the reg model
    call keeps its status handling.
@@ -556,14 +556,15 @@ does with `wb_dma_c_imp_base #(uvm_object)`:
 ```systemverilog
 package wb_env_lift_glue_pkg;
   import uvm_pkg::*; `include "uvm_macros.svh"
+  import pss_uvm_pkg::*;
   import wb_env_c_rt_pkg::*;
 
-  class wb_env_lift_imp extends wb_env_c_imp_base #(uvm_object);
-    // memory primitives: delegated to a user object or a reg adapter (§7.1.1)
+  class wb_env_lift_imp extends pss_uvm_imp #(wb_env_c_imp_base #(uvm_object));
+    // memory primitives: pss_uvm_imp's router (§7.1.1)
 
     virtual task psslift_wr_seq(input string inst, input bit [7:0] len, input bit [31:0] addr);
       wb_agent a; wr_seq seq;
-      a = psslift_find #(wb_agent)::at(inst);              // uvm_root find + $cast, cached
+      a = pss_uvm_handle #(wb_agent)::get(pss_uvm_find_s(inst));  // find below set_root(), $cast
       seq = wr_seq::type_id::create({"psslift_", inst, "_wr_seq"});
       if (!seq.randomize() with { len == local::len; addr == local::addr; })
         `uvm_error("PSSLIFT", $sformatf("residual constraint refused PSS values for wr_seq (len=%0d addr=%0h); see lift-report.md", len, addr))
@@ -591,17 +592,15 @@ endpackage
 #### 7.1.1 Memory primitives
 
 The lifted model has no register accesses of its own until P4, so the
-`pss_mem_if` methods on the imp are stubs that `uvm_fatal` when reached.
-After P4, the glue implements them over the `uvm_reg_map` front door
-(`map.get_root_map().do_bus_write` through an adapter) or, when the user
-supplies one, a `pss_mem_if` object of their own, selected by
-`psslift.toml`. The WB DMA adapter is the template.
+glue generates nothing for them. The imp is a `pss_uvm_imp`, whose router
+serves the `pss_mem_if` methods from the register block, bus or backend the
+user names on it, and is a `uvm_fatal` when nothing takes an access.
 
 ### 7.2 Host sequence and test
 
-As in `wb_dma_par_xfer_seq`, a generated `wb_env_lift_host_seq` holds the VM:
-`pssvm::load()`, the `pssvm_uvm_listener`, `wb_env_c_rt::create(vm, imp)`,
-then the export named by `+psslift.export=`. A `wb_env_lift_test extends
+As in `wb_dma_par_xfer_seq`, a generated `wb_env_lift_host_seq` holds the VM.
+It is a `pss_uvm_host_seq`: `pss_uvm_load()`, `set_root()` on the imp,
+`wb_env_c_rt::create(vm, imp)`, then the export named by `+psslift.export=`. A `wb_env_lift_test extends
 <user test base>` starts it on the first sequencer in `run_phase` with an
 objection held. The user's own test can do the same in three lines; the
 generated one is for the differential test and the first run.

@@ -9,14 +9,20 @@ it to the bench (`<comp>` is the `--comp` name, or `<env>_c` with `--env`):
 | `<comp>_lift_test.svh` | `<comp>_lift_test`, a test that starts the host sequence |
 | `<comp>_lift_test_pkg.sv` | the test in a package, for a flow to compile |
 
-They need `psslift_pkg.sv` (shipped with psslift), pssc's SV runtime and the
-`<comp>_rt_pkg.sv` that `pssc sv-api` writes for the lifted model; the
-generated `flow.yaml` compiles them in that order. With the default engine
-(`--engine py`), the runtime is pssc's Python VM: `flow.yaml` also compiles
+They are built on [pss-uvm-pkg](https://github.com/psstools/pss-uvm-pkg), the
+UVM library for PSS: the import object is a `pss_uvm_imp` and the host
+sequence a `pss_uvm_host_seq`, so what its user guide says about both holds
+here too. They also need pssc's SV runtime and the `<comp>_rt_pkg.sv` that
+`pssc sv-api` writes for the lifted model. The generated `flow.yaml` builds the
+model with `pss_uvm_pkg.pss` and compiles all of this in order;
+[`--pss-uvm`](cli.md#psslift-uvm) says where pss-uvm-pkg is.
+
+The runtime is pssc's C engine, a DPI library with no Python in the simulator.
+With `--engine py` it is pssc's Python VM instead: `flow.yaml` also compiles
 pyhdl-if's `pyhdl_if.sv` first, links its library and puts pssc on the
-simulation's `PYTHONPATH`, so pyhdl-if must be installed beside pssc. With
-`--engine c` the runtime is pssc's C engine, a DPI library, and none of that
-is needed. Both run a lifted model.
+simulation's `PYTHONPATH`, so pyhdl-if must be installed beside pssc. The
+Python VM runs a lifted model, but [not all of
+pss-uvm-pkg](cli.md#the-python-engine).
 
 ## One task per lifted sequence
 
@@ -42,7 +48,7 @@ The glue implements that import as a task of `<comp>_lift_imp`:
       bench_a::bus_sequencer seqr;
       bench_a::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(bench_a::bus_sequencer)::at(inst);
+      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(pss_uvm_find_s(inst));
       seq = bench_a::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
       if (!seq.randomize() with {
             base_addr == local::base_addr;
@@ -55,24 +61,24 @@ The glue implements that import as a task of `<comp>_lift_imp`:
     endtask
 ```
 
-- **`inst` names the sequencer.** `psslift_find #(T)::at(path)` looks the
-  component up in the UVM tree once, casts it to the sequence's
-  `p_sequencer` type (or `uvm_sequencer_base` when it declares none) and
-  caches it. A path that names nothing, or a component of the wrong type, is
-  a `uvm_fatal`.
+- **`inst` names the sequencer.** `pss_uvm_find_s(path)` finds the component,
+  and `pss_uvm_handle #(T)::get()` casts it to the sequence's `p_sequencer`
+  type (or `uvm_sequencer_base` when it declares none). A path that names
+  nothing, or a component of the wrong type, is a `uvm_fatal`.
 
   With `--env`, `comp.inst` is the instance path of the agent the action
   sits in (see [Component tree](rules.md#component-tree)), and the task
   appends the sequencer's name to it:
 
   ```systemverilog
-  seqr = psslift_find #(bench_a::bus_sequencer)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
+  seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_find({inst, ".seqr"}));
   ```
 
-  `psslift_root::map` leaves the path alone unless the run gives
-  `+psslift.root=<path>`: then a path under the lifted root (`--root-inst`,
-  here `uvm_test_top.env`) is looked up under `<path>` instead, so one
-  lifted model runs on another instance of the same env.
+  `psslift_find` is a function of the import object. It takes the path of the
+  lifted env (`--root-inst`, here `uvm_test_top.env`) off the front, and looks
+  the rest up below the component given to `set_root()`. The host sequence
+  gives it the env at `+psslift.root=<path>`, or the lifted one without that
+  plusarg, so one lifted model runs on another instance of the same env.
 
   An action placed in the root component (its sequence is unbound, or runs
   on more than one agent) and every action without `--env` pass `inst` as it
@@ -117,28 +123,33 @@ in the same `exec` block:
 
 ## Memory accesses
 
-`<comp>_lift_imp` also implements the memory methods of pssc's
-`pss_mem_if` (`read8` .. `write64`). The lifted model makes no memory
-accesses yet, so each is a `uvm_fatal`.
+The lifted model makes no memory accesses yet. PSS you add to it may:
+`<comp>_lift_imp` sends them through pss-uvm-pkg's router, to the register
+block, bus or backend you name with `use_reg_block()`, `use_bus()` or
+`add_backend()` on the import object. Override `new_imp()` of the host
+sequence to do that; an access that nothing takes is a `uvm_fatal`.
 
 ## The host sequence and test
 
 `<comp>_lift_host_seq` runs one export of the lifted model, `count` times:
 
-1. takes the action to run from `export_name`, else from
+1. takes the action to run from `action`, else from
    `+psslift.export=<action>` (an action of the model, such as
    `bus_agent_c::write_seq_a`);
-2. loads the PSS image named by `+pssvm.img=<image.zbc>`;
-3. adds the UVM listener, so the VM's errors are `uvm_error`s with id `PSSVM`;
-4. creates the model's root over a new `<comp>_lift_imp` (override
-   `new_imp()` to give it more);
-5. traverses the export `count` times (set it, else `+psslift.count=<n>`,
-   default 1), and sets `ok` from the VM's status; a failed run stops the
-   loop.
+2. calls `new_model()`, unless you have set `pss` to a model of your own. That
+   makes the import object (override `new_imp()` to give it more), gives it
+   the env to run in (with `--env`: `root_inst`, else `+psslift.root=`, else
+   the lifted env), loads the PSS image named by `+pssvm.img=<image.zbc>` and
+   creates the model. An env that does not exist is a `uvm_fatal`;
+3. runs the action `count` times (set it, else `+psslift.count=<n>`,
+   default 1). A PSS failure is a `uvm_error` with id `PSSVM`, is kept in
+   `failures`, and stops the loop.
+
+`passed()` is the verdict: the run finished and `failures` is empty.
 
 It drives no items itself, so start it on a null sequencer:
 `seq.start(null)`. `<comp>_lift_test` does that in `run_phase` with an
-objection held, and reports a `uvm_error` when `ok` is clear. It extends
+objection held, and reports a `uvm_error` unless `passed()`. It extends
 `uvm_test` unless you pass `--test-base`; name the package that declares
 that base with `--test-import` so the test package imports it.
 
