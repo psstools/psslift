@@ -224,6 +224,17 @@ run` runs the export 20 times. Its `root` parameter sets `+psslift.root=`
 (empty: the lifted root). Its `test` parameter sets `+UVM_TESTNAME=`,
 so a test of your own bench runs natively on the same build (`dfm run -D
 test=my_test run`); a run whose parameters alone changed does not rebuild.
+Its `pss` parameter adds PSS files to the lifted model, such as a scenario
+of your own written against the lifted actions: `dfm run -D
+pss=/path/to/scenario.pss -D export=my_comp_c::my_scenario_a run` (leave
+`pss` out rather than set it empty).
+
+Each run of the export within one simulation currently gets the same PSS
+values: the VM seeds every top-level traversal alike. For other values, run
+again with another seed: `dfm run -D seed=2 run`. The `seed` parameter also
+seeds the simulator (Verilator: `+verilator+seed+`), because a sequence's
+`body()` makes choices the VM never sees: a `randcase`, or the `randomize`
+of an item. `+pssvm.seed=` alone would repeat those in every run.
 
 ### Setup and cleanup
 
@@ -240,14 +251,3 @@ psslift uvm -f bench.f --env my_env --test-base my_base_test --test-import my_te
 ```
 
 A `--test-after` statement also runs when the PSS action failed.
-Its `pss` parameter adds PSS files to the lifted model, such as a scenario
-of your own written against the lifted actions: `dfm run -D
-pss=/path/to/scenario.pss -D export=my_comp_c::my_scenario_a run` (leave
-`pss` out rather than set it empty).
-
-Each run of the export within one simulation currently gets the same PSS
-values: the VM seeds every top-level traversal alike. For other values, run
-again with another seed: `dfm run -D seed=2 run`. The `seed` parameter also
-seeds the simulator (Verilator: `+verilator+seed+`), because a sequence's
-`body()` makes choices the VM never sees: a `randcase`, or the `randomize`
-of an item. `+pssvm.seed=` alone would repeat those in every run.
