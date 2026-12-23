@@ -179,6 +179,24 @@ jobs:
                     # which is how this paragraph came to be worded this way.)
                     text = " ".join(((step.get("run") or "") + " "
                                      + (step.get("uses") or "")).split())
+                    # docs_publisher = "github-pages" (sync-policy.toml,
+                    # 2026-12-01): a GitHub Pages deploy step, with no other
+                    # publisher in it, is a sanctioned DOCS publisher
+                    # (.github/workflows/pages.yml). Docs follow the default
+                    # branch by design, so the tag+switch rule does not apply.
+                    # It must instead be pinned to github.com and to a branch
+                    # ref, so a Forgejo runner never attempts it. Fragmented
+                    # for the reason given above.
+                    PAGES = "actions/deploy" + "-pages"
+                    if PAGES in text and not any(m in text for m in PUBLISH
+                                                 if m != PAGES):
+                        pcond = str(step.get("if", "")) + " " + str(job.get("if", ""))
+                        if ("refs/heads/" not in pcond
+                                or "github.server_url" not in pcond):
+                            bad.append(f"{wf}:{name} has a Pages deploy step not "
+                                       f"pinned to github.com and a branch: "
+                                       f"if={pcond.strip()!r}")
+                        continue
                     if not any(m in text for m in PUBLISH):
                         continue
                     found += 1

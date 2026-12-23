@@ -10,6 +10,9 @@ says "not implemented" until its step lands. The plan and its status are in
 [docs/plan/psslift-impl-plan.md](docs/plan/psslift-impl-plan.md); the design is
 [docs/design/psslift-design.md](docs/design/psslift-design.md).
 
+The user documentation is published at
+<https://psstools.github.io/psslift/> from the default branch.
+
 ## Install (development)
 
 ```bash

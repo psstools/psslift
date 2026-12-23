@@ -1,24 +1,19 @@
 # Docs build for psstools/psslift on Forgejo Actions.
 #
-# THIS IS THE ONLY THING THAT PUBLISHES THESE DOCS. dvkit.org owns all
-# documentation for the estate: a repo's docs land at dvkit.org/<org>/<repo>/.
-# dvkit.org is a single Cloudflare Pages project and a deploy replaces the
-# WHOLE site, so there is exactly one publisher for it.
-#
-# What happens after this job, all of it host-side:
-#
-#   docs-fetch psstools/psslift main        # artifact -> staging/
-#   docs-promote / docs-deploy           # -> dvkit.org/psstools/psslift/
+# THIS JOB DOES NOT PUBLISH. psstools has docs_publisher = "github-pages" in
+# sync-policy.toml (2026-12-01): these docs are published to
+# https://psstools.github.io/psslift/ by .github/workflows/pages.yml, from the
+# default branch on github.com only. This job is the Forgejo-side BUILD CHECK
+# for the same doc set, and it uploads the HTML as an artifact so a build can
+# be inspected over the tailnet. Nothing consumes that artifact for
+# publication: dvkit.org's docs-fetch is not run for a github-pages org.
 #
 # The built HTML leaves as an ARTIFACT and nothing else. This job holds no
-# Cloudflare token and mounts nothing: a workflow file is public and editable
-# by anyone who can push, and the deploy credential is account-scoped.
+# deploy credential and mounts nothing: a workflow file is public and editable
+# by anyone who can push.
 #
 # NO RELEASE-AUTHORITY GATE, deliberately. That switch decides who publishes
-# PACKAGES, and psstools/psslift is a "github" repo under it -- its wheels ship
-# from .github/workflows/ci.yml. Docs are not a release: they publish from
-# Forgejo regardless of who holds release authority, and adding the gate here
-# would stop docs for this repo entirely.
+# PACKAGES; docs are not a release and follow the default branch by design.
 #
 # Constraints this file is shaped by, all measured on this instance:
 #
