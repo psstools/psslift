@@ -73,13 +73,20 @@ These win over anything below that says otherwise.
 | Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | done |
 | Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | done |
 | Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | done |
-| Q3 | Fixture bench B; bench-up sequence idioms | in progress: the bench runs natively, and its lift shows gaps 1-4, 6 and 7 of §5.3; none is closed yet, except 4 for outputs |
+| Q3 | Fixture bench B; bench-up sequence idioms | done; the gaps of §5.3 are closed, or refused with a report row |
 | Q4 | Register model to PSS register groups (was P4) | deferred (owner, §0.1) |
 | Q5 | Register-level bodies to `exec body` (was P5) | deferred (owner, §0.1) |
-| Q6 | bench-up lifted and run end to end; docs | todo |
+| Q6 | bench-up lifted and run end to end; docs | done (§5.5) |
 
 Log (newest first):
 
+- 2026-12-23: Q6 done. The lifted wb_dma bench runs software, handshake,
+  configure-and-stop, `wb_dma_parallel_vseq` and channel-pool scenarios from
+  PSS, with its scoreboard active and clean (§5.5). The style has a page,
+  `docs/virtual-sequence-benches.md`.
+- 2026-12-23: Q3 done. Bench B (`tests/fixtures/bench_b`) has the idioms of §3.
+  Every lifted action of it runs in simulation, and a constraint removed from
+  the lifted PSS is caught.
 - 2026-12-23: Q2. Components extend `uvm_component_c`, imports take
   `component_h` (§2, marked "done"). A component the env creates under a
   condition may be missing (`psslift_optional_s`); simulated. `--engine py`
@@ -316,9 +323,11 @@ compiled. 13 error and 78 warning rows:
    (`wb_dma_ch_cfg_seq`). Start through a `uvm_sequence_base` handle. (Fixed in Q1)
 6. `wb_dma_isr_vseq` loops until another thread sets `stop_req`, but is lifted as
    an ordinary leaf: run alone, the action never ends. Report it. (Fixed in Q3)
-7. `wb_dma_vseq_base` has no `body`, yet becomes an action. (Q3)
+7. `wb_dma_vseq_base` has no `body`, yet becomes an action. (Fixed in Q3: it is an abstract
+   action)
 8. `flow.yaml` does not pass on `+1364-2001ext+v` (`Inputs.keywords`), so the RTL
-   would not build from it. Not run. (Q6)
+   would not build from it. (Fixed in Q6: the build task gets it and
+   `--timescale`)
 
 ### 5.4 Engines (Q1)
 
@@ -353,6 +362,63 @@ in the copy's `tests/conftest.py` drop `--native`; compile pyhdl-if's
 exports (`pyhdl_pi_if_RegisterTimeCB`, `pyhdl_call_if_invoke_hdl_t`,
 `pyhdl_call_if_invoke_hdl_f`, `pyhdl_call_if_response_py_t`); dv-flow's flow
 does not.
+
+### 5.5 bench-up end to end (Q6)
+
+Verilator 5.055, pssc 0.8.0, C engine, configuration A, 2026-12-23. In the copy
+`build/bench-up` (§5.3):
+
+    python -m psslift uvm --keep-going -f bench-A.f --uvm <repo>/packages/uvm/src \
+      --env wb_dma_env_pkg::wb_dma_env --root-inst uvm_test_top.env --top hvl_top \
+      --test-base wb_dma_tests_pkg::wb_dma_base_test --test-import wb_dma_tests_pkg \
+      --test-before 'env.rst_vif.wait_released()' \
+      --test-before 'repeat (2) @(posedge env.rst_vif.clk)' \
+      --test-before 'start_isrs()' --test-after 'stop_isrs()' \
+      --build-arg=--no-assert-case -o lift-A
+    cd lift-A
+    dfm run -D export=wb_dma_env_c::<action> -D seed=<n> -D pss=<absolute path> run
+
+`--no-assert-case` is needed because Verilator turns the RTL's `parallel_case`
+comments into assertions that stop the simulation at time 0. `--top` is needed
+because the detected tops include unused modules.
+
+Each scenario ran on seeds 1, 2 and 3. The bench's reference model and
+scoreboard were active: they report how many transfers they checked.
+
+| Scenario (in `extend component wb_dma_env_c`) | Checked per run | Result |
+|---|---|---|
+| 20 random `wb_dma_xfer_seq_a`, software mode | 20 transfers; 6145, 2412 and 4502 words | 0 errors |
+| `wb_dma_hs_withdraw_seq_a`, then 12 `wb_dma_xfer_seq_a` in handshake mode | 12 transfers; 40, 21 and 31 acks, all predicted | 0 errors |
+| 8 `wb_dma_parallel_vseq_a` | 21 transfers | 0 errors |
+| 8 rounds of 2 parallel transfers, channels from a PSS pool | 16 transfers | 0 errors |
+| 6 rounds of 4 parallel transfers, channels from a PSS pool | 24 transfers | 0 errors |
+| 5 parallel transfers on a pool of 4 channels (seed 1) | none | refused: unsatisfiable, as it must be |
+| 4 times `wb_dma_ch_cfg_seq_a` with `start == 0`, then `wb_dma_recover_seq_a` | no transfer is started | 0 errors |
+| `wb_dma_ch_cfg_seq_a`, `wb_dma_stop_seq_a`, `wb_dma_recover_seq_a` | 1 transfer, 1 STOP window | 0 errors |
+
+What a scenario must know about this bench:
+
+- `wb_dma_stop_seq` writes the whole CSR, so its `xfer` must agree with the one
+  that programmed the channel. PSS chooses the two separately: constrain `ch`
+  and every CSR field to be equal. Without that the reference model reports
+  errors, rightly. STOP on an idle channel is an error for the bench too.
+- `wb_dma_isr_vseq_a` never ends on its own; the generated test starts and stops
+  the service instead. It was not run from PSS.
+- `wb_dma_xfer_seq` counts its own handshake acks, so PSS cannot play the
+  peripheral beside it when `hs_req_limit == 0`.
+
+`wb_dma_ll_xfer_seq_a`, `wb_dma_stress_vseq_a` and `wb_dma_long_ch2_vseq_a` lift
+and compile, but were not run. Only configuration A was built.
+
+**Proposal: bench-up as an example** (not started). It waits until the bench's
+local commits and modified files are on GitHub (§3). Then:
+
+1. Add the bench to `ivpm.yaml` in a dep-set of its own, pinned to a commit, so
+   the default install does not fetch it. Do not vendor it.
+2. Add `examples/wb_dma` with the scenarios above, a `psslift.toml`, the lift
+   command and a README. Keep no generated output as a golden: the bench changes.
+3. Run it as a separate, optional CI job (lift, one build, a few seeds). Bench B
+   stays the test that every change must pass.
 
 ## 6. Working rules
 
