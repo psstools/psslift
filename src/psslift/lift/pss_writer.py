@@ -98,7 +98,15 @@ def _enum(e: ir.EnumDecl) -> List[str]:
 
 
 def _struct(s: ir.StructDecl) -> List[str]:
-    return [f"struct {s.name} {{", *_indent(_fields(s.fields)), "}"]
+    body = _fields(s.fields) + _defaults(s.defaults)
+    for cb in _foreach_first(s.constraints):
+        body += _constraint_block(cb)
+    top = [f"// {s.comment}"] if s.comment else []
+    return [*top, f"struct {s.name} {{", *_indent(body), "}"]
+
+
+def _defaults(defaults: Sequence[Tuple[str, ir.Expr]]) -> List[str]:
+    return [f"constraint default {n} == {expr_text(v)};" for n, v in defaults]
 
 
 def _fields(fields: Sequence[ir.Field]) -> List[str]:
@@ -142,9 +150,7 @@ def _component(c: ir.Component) -> List[str]:
 def _action(a: ir.Action) -> List[str]:
     abstract = "abstract " if a.abstract else ""
     ext = f" : {a.extends}" if a.extends else ""
-    body = _fields(a.fields)
-    body += [f"constraint default {n} == {expr_text(v)};"
-             for n, v in a.defaults]
+    body = _fields(a.fields) + _defaults(a.defaults)
     for cb in _foreach_first(a.constraints):
         body += _constraint_block(cb)
     for e in a.execs:

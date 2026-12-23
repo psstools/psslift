@@ -14,6 +14,9 @@ actions, imports and type declarations for them:
   are left out; the constraints that use them are already residual. So is
   one that has only residual constraints (``RandField.sv_only``): it is in
   ``ActionsLift.unpassed`` and SV ``randomize`` chooses it.
+- An object that the sequence holds in a plain handle and only reads
+  (``Field.obj``) is a ``rand`` field of the action, of a struct
+  ``<cls>_s`` with the object's rand fields, settings and constraints.
 - No action claims its sequencer: two actions on one sequencer may run in
   parallel, and UVM arbitration orders their items.
 - A compositional sequence (``BodyClass.COMPOSITIONAL``; ``config.apply``
@@ -48,10 +51,11 @@ from __future__ import annotations
 import dataclasses
 import os
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from psslift.lift import ir
-from psslift.model import BodyClass, ConstraintBlock, Field, SeqClass, Start
+from psslift.model import (
+    BodyClass, ConstraintBlock, Field, ObjClass, RandField, SeqClass, Start)
 
 #: pss-uvm-pkg's PSS package, the base of every lifted component in it, and
 #: that base's handle of the UVM component.
@@ -135,20 +139,14 @@ class ImportArgs:
 def import_args(s: SeqClass, decls: Mapping[str, object]) -> ImportArgs:
     """The import parameters of *s*; *decls* maps struct names to their
     ``StructDecl``. The SV glue (``sv_writer``) reads the same plan."""
-    flat: List[Arg] = []
-    wide: List[str] = []
-    for f in s.rand_fields:
-        if f.pss_type is None or f.disabled:
-            continue
-        parts = None if f.hidden or f.sv_only else \
-            _flatten(f.name, f.pss_type, ir.Ref(f.name), decls)
-        if parts is None:
-            wide.append(f.name)
-        else:
-            flat += [(f"{n}_" if n in _TAKEN else n, t, e)
-                     for n, t, e in parts]
-    flat += [(f"{f.name}_" if f.name in _TAKEN else f.name, f.pss_type,
-              ir.Ref(f.name)) for f in settings(s)]
+    flat, wide = _rand_args(s.rand_fields, decls)
+    flat += [(f.name, f.pss_type, ir.Ref(f.name)) for f in settings(s)]
+    for h in objects(s):
+        flat += [(f"{h.name}_{n}", t, _within(h.name, e)) for n, t, e in
+                 _rand_args(h.obj.rand_fields, decls)[0]
+                 + [(f.name, f.pss_type, ir.Ref(f.name))
+                    for f in settings(h.obj)]]
+    flat = [(f"{n}_" if n in _TAKEN else n, t, e) for n, t, e in flat]
     chunks: List[Tuple[Arg, ...]] = []
     while len(flat) > MAX_ARGS - (2 if chunks else 1):  # the handle, the id
         n = MAX_ARGS - (1 if chunks else 0)
@@ -158,13 +156,68 @@ def import_args(s: SeqClass, decls: Mapping[str, object]) -> ImportArgs:
                       unpassed=tuple(wide))
 
 
-def settings(s: SeqClass) -> List[Field]:
+def _rand_args(fields: Sequence[RandField], decls: Mapping[str, object]
+               ) -> Tuple[List[Arg], List[str]]:
+    """The parameters for *fields*, and the names of those not passed."""
+    flat: List[Arg] = []
+    wide: List[str] = []
+    for f in fields:
+        if f.pss_type is None or f.disabled:
+            continue
+        parts = None if f.hidden or f.sv_only else \
+            _flatten(f.name, f.pss_type, ir.Ref(f.name), decls)
+        if parts is None:
+            wide.append(f.name)
+        else:
+            flat += parts
+    return flat, wide
+
+
+def _within(handle: str, e: ir.Expr) -> ir.Expr:
+    """Field part *e* of an object as a part of the field *handle*."""
+    if isinstance(e, ir.Ref):
+        return ir.Member(ir.Ref(handle), e.name)
+    return dataclasses.replace(e, base=_within(handle, e.base))
+
+
+def objects(s: SeqClass) -> List[Field]:
+    """The handles of *s* whose object the glue creates (``Field.obj``). An
+    activity does not run the SV body that reads them."""
+    if s.body is BodyClass.COMPOSITIONAL:
+        return []
+    return [f for f in s.settings if f.obj is not None]
+
+
+def _object_struct(o: ObjClass, root: Optional[str],
+                   decls: Dict[str, object]) -> str:
+    """The name in *decls* of the struct for *o*, added when it is new."""
+    rand = [f for f in o.rand_fields if f.pss_type is not None
+            and not f.disabled and not f.sv_only]
+    sets = settings(o)
+    for f in rand + sets:
+        for d in f.pss_decls:
+            decls.setdefault(d.name, d)
+    name = f"{short_name(o.cls)}_s"
+    d = ir.StructDecl(
+        name, tuple(ir.Field(f.name, f.pss_type, rand=True)
+                    for f in rand + sets),
+        constraints=tuple(_block(b, root) for b in o.constraints),
+        defaults=tuple((f.name, f.default) for f in sets),
+        comment=f"The contents of a {o.cls}")
+    if decls.get(name, d) != d:           # the same class name in two packages
+        name = o.cls.replace("::", "_") + "_s"
+        d = dataclasses.replace(d, name=name)
+    decls[name] = d
+    return name
+
+
+def settings(s: Union[SeqClass, ObjClass]) -> List[Field]:
     """The settings of *s* that are fields of its action: ``rand`` with a
     ``default``, so that the SV value holds unless the user says otherwise.
     An activity does not run the SV body that reads them, and has only those
     that its constraints read."""
     out = [f for f in s.settings if f.default is not None]
-    if s.body is BodyClass.COMPOSITIONAL:
+    if isinstance(s, SeqClass) and s.body is BodyClass.COMPOSITIONAL:
         read = ir.names(tuple(c for b in s.constraints for c in b.items
                               if not isinstance(c, ir.Residual)))
         out = [f for f in out if f.name in read]
@@ -209,9 +262,10 @@ def lift_actions(seqs: Sequence[SeqClass], *,
                 and not f.sv_only]
         outs = scalar_outputs(s)
         sets = settings(s)
+        objs = objects(s)
         if compound:
             unpassed += [(s.cls, f.name, _COMPOUND) for f in s.settings
-                         if f.default is not None and f not in sets]
+                         if f.refusal is None and f not in sets]
         for f in rand + outs + sets:
             for d in f.pss_decls:
                 decls.setdefault(d.name, d)
@@ -223,11 +277,15 @@ def lift_actions(seqs: Sequence[SeqClass], *,
                 have |= {f.name for f in b.rand_fields if not f.sv_only}
                 b = lifted.get(b.base) if b.base else None
             base_sets = {f.name: f.default for f in settings(base)}
-            have |= set(base_sets)
+            have |= set(base_sets) | {f.name for f in objects(base)}
         fields = [ir.Field(f.name, f.pss_type, rand=True)
                   for f in rand if f.name not in have]
         fields += [ir.Field(f.name, f.pss_type, rand=True)
                    for f in sets if f.name not in have]
+        for h in objs:
+            t = ir.StructRef(_object_struct(h.obj, root, decls))
+            if h.name not in have:
+                fields.append(ir.Field(h.name, t, rand=True))
         fields += [ir.Field(f.name, f.pss_type)
                    for f in outs if f.name not in have]
         base_blocks = set() if base is None else \
@@ -237,9 +295,9 @@ def lift_actions(seqs: Sequence[SeqClass], *,
         execs: Tuple[ir.Exec, ...] = ()
         if s.body is BodyClass.LEAF:
             plan = import_args(s, decls)
-            why = {f.name: _HIDDEN if f.hidden else _UNSEEN
-                   for f in s.rand_fields if f.hidden or f.sv_only}
-            unpassed += [(s.cls, f, why.get(f, _WIDE)) for f in plan.unpassed]
+            unpassed += _why(s, plan.unpassed)
+            for h in objs:
+                unpassed += _why(h.obj, _rand_args(h.obj.rand_fields, decls)[1])
             stmts: List[ir.Stmt] = []
             args_id = (ir.Param(ARGS_ID, ir.Chandle()),)
             for k, chunk in enumerate(plan.chunks):
@@ -297,8 +355,16 @@ def lift_actions(seqs: Sequence[SeqClass], *,
         enums=tuple(d for d in decls.values() if isinstance(d, ir.EnumDecl)),
         structs=tuple(d for d in decls.values() if isinstance(d, ir.StructDecl)),
         classes=tuple((c, action_name(c, renames)) for c in sorted(lifted)),
-        unpassed=tuple(unpassed),
+        unpassed=tuple(dict.fromkeys(unpassed)),
     )
+
+
+def _why(s: Union[SeqClass, ObjClass], names: Sequence[str]
+         ) -> List[Tuple[str, str, str]]:
+    """``ActionsLift.unpassed`` for the rand fields *names* of *s*."""
+    why = {f.name: _HIDDEN if f.hidden else _UNSEEN
+           for f in s.rand_fields if f.hidden or f.sv_only}
+    return [(s.cls, n, why.get(n, _WIDE)) for n in names]
 
 
 def to_activity(a: object, traverse: Callable[[Start], ir.Traverse]

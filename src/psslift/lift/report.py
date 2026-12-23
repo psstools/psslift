@@ -22,14 +22,14 @@ import json
 import os
 from collections import Counter
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.__version__ import version
 from psslift.config import Config
 from psslift.lift import ir
 from psslift.lift.actions import _COMPOUND, _UNSEEN, ActionsLift
 from psslift.loc import Loc
-from psslift.model import BodyClass, SeqClass
+from psslift.model import BodyClass, ObjClass, SeqClass
 from psslift.report import CATEGORIES, Row
 
 FORMAT = "psslift-lift-report"
@@ -136,6 +136,21 @@ def _residuals(items: Iterable[object]) -> List[ir.Residual]:
     return [c for c in items if isinstance(c, ir.Residual)]
 
 
+def _object_rows(o: ObjClass, cfg: Config) -> Iterator[Row]:
+    """The rows about the contents of an object that a sequence holds."""
+    for b in o.constraints:
+        if cfg.is_residual(b.declared_in, b.name):
+            continue
+        for c in _residuals(b.items):
+            yield Row("constraint", c.reason or "§6.3: not lifted", c.loc,
+                      fix=_residual_fix(b.declared_in, b.name))
+        yield from b.notes
+    for f in o.rand_fields + o.settings:
+        if f.refusal is not None:
+            yield f.refusal
+        yield from f.notes
+
+
 def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
           diags: Sequence[Row] = (), cfg: Optional[Config] = None,
           root: Optional[str] = None, tree: Sequence[Row] = (),
@@ -214,6 +229,9 @@ def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
                     add(f.refusal, s.cls)
                 for n in f.notes:
                     add(n, s.cls)
+                if f.obj is not None and not cfg.as_activity(s):
+                    for r in _object_rows(f.obj, cfg):
+                        add(r, f.obj.cls)
         base = by_name.get(s.base) if s.base else None
         for f in s.rand_fields:
             if f.disabled and f.pss_type is not None and base is not None \
@@ -227,6 +245,8 @@ def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
                         "SV keeps its own", f.loc, severity="warning"), s.cls)
     fields = {(s.cls, f.name): f for s in seqs
               for f in s.rand_fields + s.settings}
+    fields.update({(h.obj.cls, f.name): f for s in seqs for h in s.settings
+                   if h.obj is not None for f in h.obj.rand_fields})
     for cls, name, why in lift.unpassed:
         wide = fields.get((cls, name))
         then = "it cannot be set from PSS" if why == _COMPOUND else \

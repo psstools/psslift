@@ -32,8 +32,8 @@ class Field:
 
     ``pss_type``, ``pss_decls``, ``notes`` and ``refusal`` are as in
     ``RandField``. In ``SeqClass.settings`` it is an input: ``default`` is the
-    value it has when nobody sets it, or ``refusal`` says why PSS cannot set
-    it.
+    value it has when nobody sets it, ``obj`` the contents of the object to
+    create for a handle, or ``refusal`` says why PSS cannot set it.
     """
     name: str
     sv_type: str
@@ -44,6 +44,7 @@ class Field:
     notes: Tuple[Row, ...] = ()
     refusal: Optional[Row] = None
     default: Optional[ir.Expr] = None
+    obj: Optional["ObjClass"] = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,18 @@ class ConstraintBlock:
     notes: Tuple[Row, ...] = ()
     pure: bool = False
     static: bool = False
+
+
+@dataclass(frozen=True)
+class ObjClass:
+    """The class of an object that a sequence holds in a plain handle and
+    only reads: PSS chooses its contents. The members are as in
+    ``SeqClass``; ``settings`` has no ``obj`` of its own."""
+    cls: str
+    loc: Optional[Loc]
+    rand_fields: Tuple[RandField, ...] = ()
+    constraints: Tuple[ConstraintBlock, ...] = ()
+    settings: Tuple[Field, ...] = ()
 
 
 @dataclass(frozen=True)

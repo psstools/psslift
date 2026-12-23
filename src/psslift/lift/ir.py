@@ -337,8 +337,12 @@ class EnumDecl:
 
 @dataclass(frozen=True)
 class StructDecl:
+    """``defaults`` print as ``constraint default <field> == <value>;``."""
     name: str
     fields: Tuple[Field, ...]
+    constraints: Tuple[ConstraintBlock, ...] = ()
+    defaults: Tuple[Tuple[str, Expr], ...] = ()
+    comment: Optional[str] = None
 
 
 @dataclass(frozen=True)

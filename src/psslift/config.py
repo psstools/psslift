@@ -29,10 +29,12 @@ import dataclasses
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, Mapping, Set, Tuple, Union
+from typing import Dict, Iterable, Iterator, Mapping, Set, Tuple, TypeVar, Union
 
 from psslift.lift import ir
-from psslift.model import BodyClass, SeqClass, Start
+from psslift.model import BodyClass, ObjClass, SeqClass, Start
+
+_C = TypeVar("_C", SeqClass, ObjClass)
 
 #: The reason a ``residual`` block's stand-in item carries.
 RESIDUAL_REASON = "psslift.toml: residual"
@@ -128,14 +130,11 @@ def apply(cfg: Config, seqs: Iterable[SeqClass]) -> Tuple[SeqClass, ...]:
         if (s.body is BodyClass.REACTIVE and s.cls in cfg.force_lift) or \
                 (s.body is BodyClass.COMPOSITIONAL and not cfg.as_activity(s)):
             s = dataclasses.replace(s, body=BodyClass.LEAF, activity=())
-        if any(cfg.is_residual(b.declared_in, b.name) for b in s.constraints):
-            s = dataclasses.replace(s, constraints=tuple(
-                dataclasses.replace(b, items=(ir.Residual(
-                    f"constraint {b.name}", b.loc, RESIDUAL_REASON,
-                    tuple(sorted(ir.names(b.items)))),))
-                if cfg.is_residual(b.declared_in, b.name) else b
-                for b in s.constraints))
-        out.append(s)
+        s = _residual(cfg, s)
+        out.append(dataclasses.replace(s, settings=tuple(
+            f if f.obj is None else dataclasses.replace(f, obj=_sv_only(
+                _residual(cfg, f.obj), set(cfg.passed.get(f.obj.cls, ()))))
+            for f in s.settings)))
     given: Dict[str, Set[str]] = {}      # by the `with` of an activity
     for s in out:
         if s.body is BodyClass.COMPOSITIONAL:
@@ -143,6 +142,16 @@ def apply(cfg: Config, seqs: Iterable[SeqClass]) -> Tuple[SeqClass, ...]:
                 given.setdefault(st.cls, set()).update(ir.names(st.with_))
     return tuple(_sv_only(s, given.get(s.cls, set())
                           | set(cfg.passed.get(s.cls, ()))) for s in out)
+
+
+def _residual(cfg: Config, s: _C) -> _C:
+    """*s* with the blocks that *cfg* names as one residual item each."""
+    return dataclasses.replace(s, constraints=tuple(
+        dataclasses.replace(b, items=(ir.Residual(
+            f"constraint {b.name}", b.loc, RESIDUAL_REASON,
+            tuple(sorted(ir.names(b.items)))),))
+        if cfg.is_residual(b.declared_in, b.name) else b
+        for b in s.constraints))
 
 
 def _starts(x: object) -> Iterator[Start]:
@@ -156,11 +165,11 @@ def _starts(x: object) -> Iterator[Start]:
             yield from _starts(getattr(x, f.name))
 
 
-def _sv_only(s: SeqClass, keep: Set[str]) -> SeqClass:
+def _sv_only(s: _C, keep: Set[str]) -> _C:
     """*s* with the rand fields marked that have constraints, all of them
     residual: PSS would choose any value of the type, and SV refuse most of
     them. Not for an activity, which no SV ``randomize`` serves."""
-    if s.body is BodyClass.COMPOSITIONAL:
+    if isinstance(s, SeqClass) and s.body is BodyClass.COMPOSITIONAL:
         return s
     items = [c for b in s.constraints for c in b.items
              if not isinstance(c, ir.Comment)]

@@ -15,6 +15,8 @@ pss-uvm-pkg's ``pss_uvm_imp`` over the ``<comp>_imp_base #(uvm_object)`` that
   with ``uvm_error`` naming the class and the values, and starts it.
   Array elements and struct members pin one by one, enums compare as
   integers.
+  An object that the sequence only reads through a handle is created first,
+  and randomized the same way with its own values pinned.
 - ``psslift_<cls>_args<k>(...)`` stores its values in the imp under an id, which
   ``_args0`` returns, until the ``psslift_<cls>`` call that takes that id.
 - ``psslift_<cls>`` of a sequence with outputs returns an id of the run, and
@@ -42,15 +44,16 @@ Parameter types are written as sv-api writes them (``pssc/sv_api.py``
 """
 from __future__ import annotations
 
-from typing import Collection, Dict, List, Mapping, Optional, Sequence, Tuple
+import dataclasses
+from typing import Collection, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from psslift.lift import ir
 from psslift.lift.actions import (_COMPOUND, _HIDDEN, _UNSEEN, _WIDE,
                                   ARGS_ID, HANDLE,
                                   SEQ_ID, ActionsLift, Arg, getter_name, import_args,
-                                  import_name, scalar_outputs, settings,
+                                  import_name, objects, scalar_outputs, settings,
                                   short_name)
-from psslift.model import BodyClass, SeqClass
+from psslift.model import BodyClass, ObjClass, SeqClass
 
 #: The generic sequencer type when a sequence declares no ``p_sequencer``.
 ANY_SEQR = "uvm_pkg::uvm_sequencer_base"
@@ -95,8 +98,9 @@ def _root(e: ir.Expr) -> str:
     return e.name
 
 
-def _pins(s: SeqClass, pinned: Sequence[Tuple[Arg, str]]) -> List[str]:
-    """The ``with`` items of *s*'s ``randomize``: each field part equals its
+def _pins(s: Union[SeqClass, ObjClass], pinned: Sequence[Tuple[Arg, str]],
+          sv: str = "seq") -> List[str]:
+    """The ``with`` items of the ``randomize`` of *sv*, an *s*: each field part equals its
     variable. Verilator does not find a field by its bare name when a class
     of another package declares it; there alone the name of the object goes
     in front (``seq.f`` pins the field in Verilator, but the LRM does not say
@@ -115,8 +119,8 @@ def _pins(s: SeqClass, pinned: Sequence[Tuple[Arg, str]]) -> List[str]:
     inherited = [(a, v) for a, v in pinned if _root(a[2]) in far]
     out: List[str] = []
     if inherited:
-        out += ["`ifdef VERILATOR  // needs `seq.` for a field of another package"]
-        out += [item(a, v, "seq.") for a, v in inherited]
+        out += [f"`ifdef VERILATOR  // needs `{sv}.` for a field of another package"]
+        out += [item(a, v, f"{sv}.") for a, v in inherited]
         out += ["`else"] + [item(a, v) for a, v in inherited] + ["`endif"]
     return out + [item(a, v) for a, v in pinned if _root(a[2]) not in far]
 
@@ -166,7 +170,45 @@ def _seqr(s: SeqClass, by_name: Dict[str, SeqClass]) -> str:
     return ANY_SEQR
 
 
-def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
+def _inside(e: ir.Expr) -> ir.Expr:
+    """Part *e* of a field that holds an object, as the object names it."""
+    if isinstance(e.base, ir.Ref) and isinstance(e, ir.Member):
+        return ir.Ref(e.name)
+    return dataclasses.replace(e, base=_inside(e.base))
+
+
+def _randomize(s: Union[SeqClass, ObjClass], sv: str,
+               pinned: Sequence[Tuple[Arg, str]], unpassed: Sequence[str]
+               ) -> List[str]:
+    """Assign the settings of *sv*, an *s*, and randomize it with the rest of
+    *pinned* held."""
+    short = short_name(s.cls)
+    out: List[str] = []
+    names = {f.name for f in settings(s)}
+    for (_n, t, e), v in pinned:                  # set, not randomized
+        if _root(e) in names:
+            f = _ref(e)
+            out.append(f"  void'($cast({sv}.{f}, int'({v})));"
+                       if isinstance(t, ir.EnumRef) else f"  {sv}.{f} = {v};")
+    pinned = [p for p in pinned if _root(p[0][2]) not in names]
+    out += [f"  // {f}; randomize picks it"
+            for f in unpassed]
+    if pinned:
+        out.append(f"  if (!{sv}.randomize() with {{")
+        out += [f"      {line}" for line in _pins(s, pinned, sv)]
+        fmt = " ".join(f"{n}={_fmt(t)}" for (n, t, _), _v in pinned)
+        vals = ", ".join(v for _a, v in pinned)
+        out += ["      })",
+                f"    `uvm_error(\"PSSLIFT\", $sformatf(\"a constraint of {short} "
+                f"refused the PSS values ({fmt}); see lift-report.md\", {vals}))"]
+    else:
+        out.append(f"  if (!{sv}.randomize())")
+        out.append(f"    `uvm_error(\"PSSLIFT\", \"{short} failed to randomize\")")
+    return out
+
+
+def _start_task(s: SeqClass, seqr: str, args,
+                unpassed: Mapping[str, Sequence[str]],
                 has_outs: bool, sub: Optional[str] = None,
                 at_root: bool = False, env: str = "") -> List[str]:
     cls, short = s.cls, short_name(s.cls)
@@ -207,26 +249,17 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
                 f"handle `{env}`\"}})",
                 "    return;",
                 "  end"]
-    names = {f.name for f in settings(s)}
-    for (_n, t, e), v in pinned:                  # set, not randomized
-        if _root(e) in names:
-            f = _ref(e)
-            out.append(f"  void'($cast(seq.{f}, int'({v})));"
-                       if isinstance(t, ir.EnumRef) else f"  seq.{f} = {v};")
-    pinned = [p for p in pinned if _root(p[0][2]) not in names]
-    out += [f"  // {f}; randomize picks it"
-            for f in unpassed]
-    if pinned:
-        out.append("  if (!seq.randomize() with {")
-        out += [f"      {line}" for line in _pins(s, pinned)]
-        fmt = " ".join(f"{n}={_fmt(t)}" for (n, t, _), _v in pinned)
-        vals = ", ".join(v for _a, v in pinned)
-        out += ["      })",
-                f"    `uvm_error(\"PSSLIFT\", $sformatf(\"a constraint of {short} "
-                f"refused the PSS values ({fmt}); see lift-report.md\", {vals}))"]
-    else:
-        out.append("  if (!seq.randomize())")
-        out.append(f"    `uvm_error(\"PSSLIFT\", \"{short} failed to randomize\")")
+    held = objects(s)
+    for h in held:
+        mine = [((n, t, _inside(e)), v) for (n, t, e), v in pinned
+                if _root(e) == h.name]
+        out.append(f"  seq.{h.name} = {h.obj.cls}::type_id::create(\"{h.name}\");")
+        out += _randomize(h.obj, f"seq.{h.name}", mine,
+                          unpassed.get(h.obj.cls, ()))
+    names = {h.name for h in held}
+    out += _randomize(s, "seq", [p for p in pinned
+                                 if _root(p[0][2]) not in names],
+                      unpassed.get(cls, ()))
     out += ["  seq_base = seq;", "  seq_base.start(null);" if env
             else "  seq_base.start(seqr);"]
     if has_outs:
@@ -331,7 +364,7 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
             members.append(f"protected {cls} {_runs(cls)}[{_ID}];")
         body.append("")
         body += _start_task(s, _seqr(s, by_name), args,
-                            unpassed.get(cls, ()), bool(outs), seqrs.get(cls),
+                            unpassed, bool(outs), seqrs.get(cls),
                             cls in at_root, handles.get(cls, ""))
         for f in outs:
             run = f"{_runs(cls)}[{SEQ_ID}]"

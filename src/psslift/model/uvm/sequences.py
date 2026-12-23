@@ -34,7 +34,8 @@ from pyslang.ast import SymbolKind, VisitAction
 
 from psslift.lift import ir
 from psslift.loc import loc_of
-from psslift.model import BodyClass, ConstraintBlock, Field, RandField, SeqClass
+from psslift.model import (
+    BodyClass, ConstraintBlock, Field, ObjClass, RandField, SeqClass)
 from psslift.model.constraints import lift_block, toggled_blocks
 from psslift.model.bodies import classify
 from psslift.model.types import lift_type
@@ -201,6 +202,7 @@ def _rand_fields(fe: Any, chain: List[Any]) -> Tuple[RandField, ...]:
         for sub in _own(cls, SymbolKind.Subroutine):
             if sub.body is not None:
                 disabled |= _rand_mode_off(sub.body)
+    changed = _own_writes(chain, ("post_randomize",))
     fields: Dict[str, RandField] = {}
     for cls in reversed(chain):                   # bases first; a redeclaration wins
         for m in _own(cls, SymbolKind.ClassProperty):
@@ -216,6 +218,10 @@ def _rand_fields(fe: Any, chain: List[Any]) -> Tuple[RandField, ...]:
                 notes = (Row("type", "§6.2: randc lifts as rand: PSS has no "
                              "cyclic randomization", loc, severity="warning"),
                          ) + notes
+            if str(m.name) in changed:
+                notes += (Row("type", f"§6.4: post_randomize writes `{m.name}`"
+                              ": SV may run with another value than PSS chose",
+                              loc, severity="warning"),)
             fields[str(m.name)] = RandField(
                 name=str(m.name), sv_type=str(m.type),
                 declared_in=str(cls.lexicalPath), rand_mode=mode, loc=loc,
@@ -360,11 +366,11 @@ _READ_METHODS = ("size", "num", "exists", "first", "last", "next", "prev",
                  "find_last", "find_last_index", "len", "name")
 
 
-def _own_writes(chain: List[Any]) -> Set[str]:
-    """The properties that the methods in ``_HOOKS``, and those they call,
+def _own_writes(chain: List[Any], hooks: Tuple[str, ...] = _HOOKS) -> Set[str]:
+    """The properties that the methods in *hooks*, and those they call,
     write in any way (an element, ``++``, an output argument, ``push_back``)."""
     out: Set[str] = set()
-    todo = [_find_sub(chain, n) for n in _HOOKS]
+    todo = [_find_sub(chain, n) for n in hooks]
     seen: Set[str] = set()
 
     def write(lhs: Any) -> None:
@@ -499,10 +505,13 @@ def _endless(fe: Any, chain: List[Any], body_sub: Any) -> Optional[Row]:
     return found[0] if found else None
 
 
-def _settings(fe: Any, chain: List[Any]) -> Tuple[Field, ...]:
+def _settings(fe: Any, chain: List[Any], held: bool = False
+              ) -> Tuple[Field, ...]:
     """The public fields that whoever starts the sequence is to set, as
-    ``Field``s with a ``default`` or a ``refusal``. A field the class writes
-    itself is its own state, and is left out."""
+    ``Field``s with a ``default``, an ``obj`` or a ``refusal``. A field the
+    class writes itself is its own state, and is left out. *held*: the class
+    is one of an object that a sequence holds; its own handles get no
+    ``obj``."""
     props: Dict[str, Tuple[Any, Any]] = {}
     for cls in reversed(chain):
         for m in _own(cls, SymbolKind.ClassProperty):
@@ -511,8 +520,8 @@ def _settings(fe: Any, chain: List[Any]) -> Tuple[Field, ...]:
     mine = _own_writes(chain)
     results = {f.name for i in range(1, len(chain))
                for f in _outputs(fe, chain[i:], _find_sub(chain[i:], "body"))}
-    inherited = {f.name for f in _settings(fe, chain[1:])
-                 if f.default is not None} if len(chain) > 1 else set()
+    inherited = {f.name for f in _settings(fe, chain[1:], held)
+                 if f.refusal is None} if len(chain) > 1 else set()
     out: List[Field] = []
     for name, (m, cls) in props.items():
         if _rand_mode(m) is not None or name == "p_sequencer" \
@@ -522,7 +531,7 @@ def _settings(fe: Any, chain: List[Any]) -> Tuple[Field, ...]:
             continue
         loc = loc_of(fe.source_manager, m.location)
         decls: Tuple[object, ...] = ()
-        t = default = None
+        t = default = obj = None
         notes: Tuple[Row, ...] = ()
         if name in mine:
             if name not in inherited:
@@ -534,14 +543,46 @@ def _settings(fe: Any, chain: List[Any]) -> Tuple[Field, ...]:
         elif name in results:
             why = "it is a result of the action it extends"
         else:
-            t, decls, notes, default, why = _setting(cls, m, loc)
+            obj = None if held else _object(fe, m.type.canonicalType)
+            if obj is None:
+                t, decls, notes, default, why = _setting(cls, m, loc)
+            else:
+                notes = (Row("type", f"§6.4: nothing sets the handle `{name}`: "
+                             f"each run gets a new {m.type}, with the contents "
+                             "that PSS chooses", loc, severity="info"),)
         out.append(Field(
             name=name, sv_type=str(m.type), declared_in=str(cls.lexicalPath),
             loc=loc, pss_type=t, pss_decls=decls, notes=notes, default=default,
-            refusal=None if default is not None else Row(
+            obj=obj,
+            refusal=None if default is not None or obj is not None else Row(
                 "type", f"§6.4: `{name}` cannot be set from PSS: {why}", loc,
                 severity="warning")))
     return tuple(out)
+
+
+def _object(fe: Any, t: Any) -> Optional[ObjClass]:
+    """The contents of an object of type *t*, when the glue can create one and
+    PSS has something to choose in it: a concrete user class, no component or
+    sequence, registered with the factory, with a rand field that lifts."""
+    if not t.isClass or t.isAbstract \
+            or getattr(t, "genericClass", None) is not None \
+            or _package_of(t) == UVM_PKG:
+        return None
+    uvm = {str(c.name) for c in _ancestors(t) if _package_of(c) == UVM_PKG}
+    if "uvm_object" not in uvm or uvm & {"uvm_component", "uvm_sequence_base"} \
+            or not any(str(m.name) == "type_id" for m in t):
+        return None
+    chain = list(_user_chain(t))
+    fields = _rand_fields(fe, chain)
+    if not any(f.pss_type is not None and not f.disabled and not f.hidden
+               for f in fields):
+        return None
+    settings = _settings(fe, chain, held=True)
+    return ObjClass(cls=str(t.lexicalPath),
+                    loc=loc_of(fe.source_manager, t.location),
+                    rand_fields=fields,
+                    constraints=_constraints(fe, chain, fields, settings),
+                    settings=settings)
 
 
 def _setting(cls: Any, m: Any, loc: Any) -> Tuple[Any, ...]:
