@@ -15,3 +15,9 @@ and follow its `README.md`.
 Bench A, under `tests/fixtures/bench_a`, is the test bench psslift's own
 tests use. It is built to have parts that do not lift; the
 [lift report](report.md) page uses it to show what refusals look like.
+
+Bench B, under `tests/fixtures/bench_b`, is a small DMA bench whose virtual
+sequences reach it through an `env` handle and hold a transfer descriptor.
+`tests/sim/test_bench_b_vlt.py` has the command that lifts it and PSS
+scenarios for it: descriptor contents, transfers in parallel on their own
+channels, and transfers that end by interrupt.

@@ -171,7 +171,9 @@ one round of getters. A later call, or an unknown id, is a `uvm_error`.
 Because of these ids, runs of one sequence may overlap, on one sequencer or
 on several: each keeps its own inputs and results.
 
-To make actions overlap, put them in a PSS `parallel`. UVM's arbitration, and
+To make actions overlap, put them in a PSS `parallel`; if they must not share
+something, such as a DMA channel, give each its own with a [PSS
+resource](rules.md#resources-of-your-own). UVM's arbitration, and
 `lock()` or `grab()` in a sequence, then decide the order of their items. Two
 actions started from SystemVerilog on one model, such as two host sequences
 that share `pss`, take turns: the engine runs one at a time.
@@ -232,9 +234,9 @@ pss=/path/to/scenario.pss -D export=my_comp_c::my_scenario_a run` (leave
 the next run. With Verilator, the simulator is rebuilt only if the edit
 changes the SV API of the model, such as its exported actions or imports.
 
-Each run of the export within one simulation currently gets the same PSS
-values: the VM seeds every top-level traversal alike. For other values, run
-again with another seed: `dfm run -D seed=2 run`. The `seed` parameter also
+Each run of the export within one simulation gets its own PSS values, and the
+same `seed` gives the same series of them again. For another series, use
+another seed: `dfm run -D seed=2 run`. The `seed` parameter also
 seeds the simulator (Verilator: `+verilator+seed+`), because a sequence's
 `body()` makes choices the VM never sees: a `randcase`, or the `randomize`
 of an item. `+pssvm.seed=` alone would repeat those in every run.

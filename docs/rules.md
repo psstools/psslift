@@ -398,7 +398,16 @@ one that runs it:
 ```pss
 action ch2_a : dma_xfer_seq_a { constraint xfer.ch == 2; }
 action two_ch_a : dma_xfer_seq_a { constraint default xfer.num_ch == 2; }
+action ch1_two_ch_a {
+    dma_xfer_seq_a x;
+    constraint x.xfer.ch == 1;
+    constraint default x.xfer.num_ch == 2;
+    activity { x; }
+}
 ```
+
+As with settings, change a field that has a `constraint default` with another
+`constraint default`: a plain constraint contradicts it and does not solve.
 
 The class must be a concrete `uvm_object`, registered with the factory, with a
 `rand` field that lifts, and not a component or a sequence. Any other handle
@@ -422,7 +431,7 @@ Without `--env`, every action goes into one component (`--comp`).
 - **No sequencer resources.** psslift writes no PSS resource, pool or lock
   for a sequencer; [UVM schedules it](#actions). If a scenario must not run
   two actions at once, for example two transfers on one DMA channel, add a
-  resource for that in your own PSS.
+  [resource of your own](#resources-of-your-own).
 - **UVM components.** Every component extends pss-uvm-pkg's
   `uvm_component_c`, whose `component_h` is the handle of the UVM component
   named by `fullname`. The root's `exec init_down` sets the `fullname` of every
@@ -489,6 +498,45 @@ extend component bench_a_env_c {
 }
 ```
 
+### Resources of your own
+
+A bench often has something that only one sequence may use at a time, such as
+a DMA channel. Declare it as a PSS resource, in a file of your own that you
+add to the lifted model (the `pss` parameter of
+[`flow.yaml`](glue.md#the-host-sequence-and-test)). This runs four of Bench B's
+transfers at once, each on a channel that no other transfer is using:
+
+```pss
+extend component dma_env_c {
+    resource dma_channel_r {}
+    pool [4] dma_channel_r channels;       // the design has 4 channels
+    bind channels *;
+
+    // One transfer that holds a channel while it runs.
+    action ch_xfer_a {
+        lock dma_channel_r chan;
+        dma_xfer_seq_a x;
+        constraint (bit[32])x.xfer.ch == chan.instance_id;
+        activity { x; }
+    }
+    action par4_a {
+        activity { parallel { do ch_xfer_a; do ch_xfer_a; do ch_xfer_a; do ch_xfer_a; } }
+    }
+}
+```
+
+The `lock` gives every transfer that runs at the same time another
+`instance_id`, and the constraint makes that the channel of the sequence. Use
+`ch_xfer_a`, not `dma_xfer_seq_a`, in all your scenarios: the lifted action
+does not know about the pool. A `parallel` with more transfers than channels
+does not solve, and PSS reports it as unsatisfiable.
+
+The pool covers only what you lock. If transfers can also meet in memory,
+constrain their addresses too; Bench B's `dma_xfer` already gives each channel
+its own part of memory. If a transfer ends by interrupt, the bench's interrupt
+service must run beside the scenario ([setup and
+cleanup](glue.md#setup-and-cleanup)).
+
 ## Virtual sequences
 
 A virtual sequence lifts like any other: one action with its rand fields and
@@ -514,7 +562,9 @@ turns that into `bench_a_env_c::vseq_mix_a`.
 PSS does not know what such a body uses, for example which DMA channels.
 Running the action in parallel with others may conflict, and the
 [report](report.md) has an `info` row that says so for each sequence that
-starts others.
+starts others. For transfers in parallel from PSS, run the sequence that does
+one transfer several times, each with [a channel of its
+own](#resources-of-your-own).
 
 ### As activities
 
