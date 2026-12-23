@@ -6,9 +6,8 @@ their ``Binding``s, and returns the PSS components:
 - One component type ``<cls>_c`` per UVM component class that is an agent,
   holds a sequencer, or has children that do; other components (drivers,
   monitors, scoreboards) are skipped. The root is the tree's class.
-- A class holding one sequencer gets ``resource seqr_r`` and ``pool [1]
-  seqr_r seqr_p``; one holding several gets ``<member>_r``/``<member>_p``
-  per sequencer member.
+- No component declares a resource for its sequencers: which of two
+  sequences on one sequencer goes first is UVM arbitration's to decide.
 - Every component extends pss-uvm-pkg's ``uvm_component_c``, whose
   ``component_h`` is the handle of the UVM component ``fullname``. The root's
   ``exec init_down`` sets every descendant's ``fullname``, relative to the env
@@ -23,13 +22,12 @@ their ``Binding``s, and returns the PSS components:
   then fails.
 - A chain of lifted actions (a base and the actions extending it) is placed
   in the component holding the sequencer its concrete actions are bound
-  to, and its root action locks that sequencer's resource. A chain whose
-  actions are unbound, bound outside the tree, or bound to sequencers of
-  more than one component type or member goes into the root component,
-  which then gets ``seqr_r`` too; the last case gets a ``sequencer`` row
-  (unbound ones already have theirs from ``seqr.bind``).
-- A chain of compound actions only (no leaf, so no lock) goes into the
-  root component. Each ``do`` in its activity names the started action
+  to. A chain whose actions are unbound, bound outside the agents (a
+  virtual sequencer), or bound to sequencers of more than one component
+  type or member goes into the root component; the last case gets a
+  ``sequencer`` row (unbound ones already have theirs from ``seqr.bind``).
+- A chain of compound actions only (no leaf) goes into the root
+  component. Each ``do`` in its activity names the started action
   with its component type (``bus_agent_c::write_seq_a``) and, when the
   start's sequencers are all in one instance of that type, steers it
   there: ``comp == this.comp.agent``.
@@ -47,9 +45,9 @@ from dataclasses import dataclass
 from typing import Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
 from psslift.lift import ir
-from psslift.lift.actions import (COMPONENT, PSS_UVM, SEQR_RESOURCE,
-                                  ActionsLift, short_name, to_activity)
-from psslift.model import Inst, SeqClass, Start
+from psslift.lift.actions import (COMPONENT, PSS_UVM, ActionsLift,
+                                  short_name, to_activity)
+from psslift.model import BodyClass, Inst, SeqClass, Start
 from psslift.model.uvm.seqr import Binding
 from psslift.model.uvm.tree import Tree
 from psslift.report import Row
@@ -124,10 +122,6 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
     visit(t.env.cls, t.env.inst_path, t.env.children)
     root = t.env.cls
 
-    def resource(cls: str, member: str) -> str:
-        return SEQR_RESOURCE if len(types[cls].seqrs) == 1 \
-            else f"{member}_r"
-
     # Place each chain of lifted actions.
     by_name = {s.cls: s for s in seqs}
     lifted = dict(lift.classes)
@@ -145,9 +139,8 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
     homes: Dict[str, List[ir.Action]] = {}
     placed: List[Placed] = []
     rows: List[Row] = []
-    root_seqr = False
     for head, members in sorted(chains.items()):
-        if not by_action[lifted[head]].claims:
+        if not any(by_name[cls].body is BodyClass.LEAF for cls in members):
             for cls in members:
                 homes.setdefault(root, []).append(by_action[lifted[cls]])
                 placed.append(Placed(cls, comp_name(root), None))
@@ -166,7 +159,6 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
                 paths.add(p)
         target = next(iter(targets)) if len(targets) == 1 else None
         if target is None:
-            root_seqr = True
             if None not in targets and targets:
                 rows.append(Row(
                     "sequencer",
@@ -175,7 +167,6 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
                     f"{comp_name(root)}", severity="warning",
                     loc=by_name[head].loc if head in by_name else None))
         comp_cls, member = target if target is not None else (root, None)
-        res = SEQR_RESOURCE if member is None else resource(comp_cls, member)
         # A chain bound to one sequencer outside the agents (a virtual
         # sequencer) runs on it, named under the root.
         under = t.env.inst_path + "."
@@ -183,12 +174,7 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
             (p[len(under):] for p in paths if p and p.startswith(under)),
             None) if len(paths) == 1 else None
         for cls in members:
-            a = by_action[lifted[cls]]
-            if cls == head and res != SEQR_RESOURCE:
-                a = dataclasses.replace(a, claims=tuple(
-                    dataclasses.replace(k, resource=res)
-                    if k.resource == SEQR_RESOURCE else k for k in a.claims))
-            homes.setdefault(comp_cls, []).append(a)
+            homes.setdefault(comp_cls, []).append(by_action[lifted[cls]])
             placed.append(Placed(cls, comp_name(comp_cls), seqr))
 
     # Steer each start of a compound action to its component instance.
@@ -222,10 +208,6 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
 
     out: List[ir.Component] = []
     for cls, ty in types.items():
-        res = [(SEQR_RESOURCE, "seqr_p")] if len(ty.seqrs) == 1 else \
-            [(f"{m}_r", f"{m}_p") for m in ty.seqrs]
-        if cls == root and root_seqr and SEQR_RESOURCE not in dict(res):
-            res.append((SEQR_RESOURCE, "seqr_p"))
         fields = [ir.Field(m, ir.CompRef(comp_name(c)),
                            comment=f"created if {ty.conds[m]}"
                            if m in ty.conds else None)
@@ -238,8 +220,6 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
                 for names, path, maybe in inst_paths if names)),)
         out.append(ir.Component(
             comp_name(cls),
-            resources=tuple(ir.Resource(r) for r, _ in res),
-            pools=tuple(ir.Pool(r, p, size=1) for r, p in res),
             fields=tuple(fields),
             actions=tuple(homes.get(cls, ())),
             execs=execs,

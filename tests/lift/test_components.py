@@ -159,11 +159,11 @@ def test_a_component_created_under_a_condition_is_looked_for(tmp_path):
     assert 'm_sub.d.fullname = psslift_optional_s("sub.d");' in text
 
 
-def test_resource_per_sequencer(lifted):
-    c, _ = lifted
-    assert [r.name for r in _comp(c, "agt_c").resources] == ["seqr_r"]
-    assert [(p.type, p.name) for p in _comp(c, "dual_c").pools] == [
-        ("sqr_b_r", "sqr_b_p"), ("sqr_c_r", "sqr_c_p")]
+def test_no_sequencer_resource(lifted):
+    """UVM arbitration schedules a sequencer, not PSS (plan §0.1)."""
+    for k in lifted[0].components:
+        assert (k.resources, k.pools) == ((), ())
+        assert all(a.claims == () for a in k.actions)
 
 
 def test_chain_placed_with_its_sequencer(lifted):
@@ -172,14 +172,12 @@ def test_chain_placed_with_its_sequencer(lifted):
         "b::p_seq": ("agt_c", "sqr"), "b::p2_seq": ("agt_c", "sqr"),
         "b::c_seq": ("dual_c", "c"), "b::lone_seq": ("env_c", None)}
     dual = _comp(c, "dual_c")
-    assert [(a.name, a.claims) for a in dual.actions] == [
-        ("c_seq_a", (ir.Lock("sqr_c_r", "seqr"),))]
+    assert [a.name for a in dual.actions] == ["c_seq_a"]
 
 
 def test_unbound_falls_back_to_root(lifted):
     env = _comp(lifted[0], "env_c")
     assert [a.name for a in env.actions] == ["lone_seq_a"]
-    assert [r.name for r in env.resources] == ["seqr_r"]
     assert lifted[0].rows == ()
 
 

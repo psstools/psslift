@@ -13,6 +13,8 @@ key             value                                        answers rows
                 whole in SV, not lifted
 ``rename``      ``{class = action name}``                    (names)
 ``sequencer``   ``{class = sequencer UVM path}``             ``sequencer``
+``activities``  ``true``: a sequence that only starts        (a choice)
+                others becomes an activity (§6.6)
 ==============  ===========================================  ==============
 
 Classes are named as the report names them (``pkg::name``). ``apply``
@@ -45,6 +47,12 @@ class Config:
     residual: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     rename: Mapping[str, str] = field(default_factory=dict)
     sequencer: Mapping[str, str] = field(default_factory=dict)
+    activities: bool = False
+
+    def as_activity(self, s: SeqClass) -> bool:
+        """Whether *s*, as read, lifts to an activity and not one leaf."""
+        return self.activities and s.body is BodyClass.COMPOSITIONAL \
+            and s.cls not in self.force_lift
 
     def is_residual(self, cls: str, block: str) -> bool:
         return block in self.residual.get(cls, ())
@@ -75,11 +83,15 @@ def parse(text: str, where: str = "psslift.toml") -> Config:
         d = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{where}: {e}") from None
-    known = {"skip", "force-lift", "residual", "rename", "sequencer"}
+    known = {"skip", "force-lift", "residual", "rename", "sequencer",
+             "activities"}
     extra = sorted(set(d) - known)
     if extra:
         raise ConfigError(f"{where}: unknown key {extra[0]!r} "
                           f"(known: {', '.join(sorted(known))})")
+    activities = d.get("activities", False)
+    if not isinstance(activities, bool):
+        raise ConfigError(f"{where}: activities: expected true or false")
     return Config(
         skip=frozenset(_strs(f"{where}: skip", d.get("skip", []))),
         force_lift=frozenset(_strs(f"{where}: force-lift",
@@ -87,6 +99,7 @@ def parse(text: str, where: str = "psslift.toml") -> Config:
         residual=_table(f"{where}: residual", d.get("residual", {}), True),
         rename=_table(f"{where}: rename", d.get("rename", {})),
         sequencer=_table(f"{where}: sequencer", d.get("sequencer", {})),
+        activities=activities,
     )
 
 
@@ -100,14 +113,15 @@ def load(path: Union[str, Path]) -> Config:
 
 def apply(cfg: Config, seqs: Iterable[SeqClass]) -> Tuple[SeqClass, ...]:
     """*seqs* as *cfg* says: ``skip`` classes gone, ``force-lift`` classes
-    leaf, ``residual`` blocks one residual item each. ``rename`` goes to
+    leaf, compositional ones too unless ``activities`` is on, ``residual``
+    blocks one residual item each. ``rename`` goes to
     ``lift_actions``; ``sequencer`` to the binding (§6.5)."""
     out = []
     for s in seqs:
         if s.cls in cfg.skip:
             continue
-        if s.cls in cfg.force_lift and s.body in (BodyClass.REACTIVE,
-                                                  BodyClass.COMPOSITIONAL):
+        if (s.body is BodyClass.REACTIVE and s.cls in cfg.force_lift) or \
+                (s.body is BodyClass.COMPOSITIONAL and not cfg.as_activity(s)):
             s = dataclasses.replace(s, body=BodyClass.LEAF, activity=())
         if any(cfg.is_residual(b.declared_in, b.name) for b in s.constraints):
             s = dataclasses.replace(s, constraints=tuple(

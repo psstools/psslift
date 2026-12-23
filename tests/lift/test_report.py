@@ -123,6 +123,7 @@ def test_force_lift_and_skip():
     ('skip = "a"', "skip: expected a list of strings"),
     ('rename = ["a"]', "rename: expected a table"),
     ('[residual]\n"p::s" = "c"', 'residual.p::s: expected a list'),
+    ('activities = "yes"', "activities: expected true or false"),
     ('skip = [', "psslift.toml:"),
 ])
 def test_config_errors_name_the_key(text, msg):
@@ -163,10 +164,10 @@ def test_a_lifted_leaf_reports_its_refused_body_node():
     s = SeqClass("p::v", None, Loc("/b/tb.sv", 100, 3), None, None,
                  body_refusal=why)
     lift = actions.lift_actions((s,), root="/b")
-    rep = report.build((s,), lift, root="/b")
-    (e,) = [e for e in rep.rows if e.row.category == "body"]
+    rep = report.build((s,), lift, cfg=config.Config(activities=True), root="/b")
+    (e,) = [e for e in rep.rows if e.row.severity == "warning"]
     assert e.cls == "p::v"
     assert str(e.row.loc) == "tb.sv:113:7 (in `uvm_do)"
-    (row,) = [r for r in report.to_json(rep)["rows"] if r["cls"] == "p::v"]
+    (row,) = [r for r in report.to_json(rep)["rows"] if r["severity"] == "warning"]
     assert row["loc"] == {"file": "tb.sv", "line": 113, "col": 7,
                           "macro": "uvm_do"}

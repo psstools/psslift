@@ -92,7 +92,7 @@
       "additionalProperties": false,
       "properties": {
         "category": {"$ref": "#/$defs/category"},
-        "severity": {"enum": ["error", "warning"]},
+        "severity": {"enum": ["error", "warning", "info"]},
         "reason": {"type": "string", "description": "One line naming the construct and the rule"},
         "cls": {"type": ["string", "null"]},
         "loc": {"$ref": "#/$defs/loc"},

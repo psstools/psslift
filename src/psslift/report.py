@@ -23,13 +23,13 @@ class Row:
     category: str
     reason: str
     loc: Optional[Loc] = None
-    severity: str = "error"          # "error" | "warning"
+    severity: str = "error"          # "error" | "warning" | "info"
     fix: Optional[str] = None        # the psslift.toml line that resolves it
 
     def __post_init__(self):
         if self.category not in CATEGORIES:
             raise ValueError(f"unknown report category {self.category!r}")
-        if self.severity not in ("error", "warning"):
+        if self.severity not in ("error", "warning", "info"):
             raise ValueError(f"unknown severity {self.severity!r}")
 
     def __str__(self) -> str:

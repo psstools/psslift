@@ -47,7 +47,7 @@ def _run(out, env, **params):
     return (out / "rundir" / "bench_a_env_c_lift.run" / "sim.log").read_text()
 
 
-def _lift(out, export, tb=BENCH / "bench_a_tb.sv"):
+def _lift(out, export, tb=BENCH / "bench_a_tb.sv", opts=()):
     """Lift Bench A's *export* into *out*; the env to run its flow with.
     *tb*: the testbench file, for a changed copy of it."""
     if shutil.which("verilator", path=_path()) is None:
@@ -62,7 +62,7 @@ def _lift(out, export, tb=BENCH / "bench_a_tb.sv"):
          "--config", str(toml), "--env", "bench_a_env",
          "--top", "bench_a_top", "--export", export,
          "--test-base", "bench_a_tb::bench_a_base_test",
-         "--test-import", "bench_a_tb", "-o", str(out)],
+         "--test-import", "bench_a_tb", "-o", str(out), *opts],
         env=env, capture_output=True, text=True)
     (out / "lift.log").write_text(lift.stdout + lift.stderr)
     assert lift.returncode == 0, lift.stderr
@@ -217,8 +217,9 @@ def test_env_without_a_conditional_agent(tmp_path):
     assert "[BUS_ITEM]" not in log
 
 
-# P3a.6: vseq_mix (bench_a_tb.sv) lifts to a compound action whose activity
-# starts write_seq on agent and read_seq on agent2 in parallel n times, then
+# P3a.6: vseq_mix (bench_a_tb.sv) lifts to one leaf action, or with
+# --activities to a compound action. Either way it starts
+# write_seq on agent and read_seq on agent2 in parallel n times, then
 # maybe a write on agent2, then a write or read on agent. Each item becomes
 # a token (agent a/b, op W/R, 1 for count=1); every traversal, lifted or
 # native, must spell one vseq_mix body, in order.
@@ -232,8 +233,10 @@ def _tokens(log):
                    for m in TOKEN.finditer(log))
 
 
-def test_vseq_order_and_counts_match_native(tmp_path):
-    env = _lift(tmp_path, "bench_a_tb::vseq_mix")
+@pytest.mark.parametrize("opts", [(), ("--activities",)],
+                         ids=["leaf", "activity"])
+def test_vseq_order_and_counts_match_native(tmp_path, opts):
+    env = _lift(tmp_path, "bench_a_tb::vseq_mix", opts=opts)
     native = _tokens(_run(tmp_path, env, test="vseq_test", count=COUNT))
     assert re.fullmatch(VSEQ + f"{{{COUNT}}}", native), native
     lift = ""

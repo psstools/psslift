@@ -39,7 +39,7 @@ def test_leaf_action_and_import():
         rf("len"), rf("addr", ir.Bit(32))))])
     a = by_name(lift)["wr_seq_a"]
     assert [(f.name, f.rand) for f in a.fields] == [("len", True), ("addr", True)]
-    assert a.claims == (ir.Lock("seqr_r", "seqr"),)
+    assert a.claims == ()            # UVM arbitration schedules, not PSS
     assert not a.abstract and a.extends is None
     imp, = lift.imports
     assert imp.name == "psslift_wr_seq" and not imp.static
@@ -90,7 +90,7 @@ def test_inheritance_mirrors_sv():
                             ConstraintBlock("k", "p::leaf", None)))
     acts = by_name(actions.lift_actions([leaf, base]))
     b, l = acts["base_a"], acts["leaf_a"]
-    assert b.abstract and b.execs == () and b.claims
+    assert b.abstract and b.execs == () and b.claims == ()
     assert l.extends == "base_a" and l.claims == ()
     assert [f.name for f in l.fields] == ["b"]
     assert [c.name for c in l.constraints] == ["k"]   # override, not copy
@@ -202,7 +202,8 @@ def test_model_golden_parses_clean(name):
 #: Goldens holding actions; pssc builds each into an image with an API and
 #: writes its SV API package (plan P1b Test bullet).
 PSSC_CASES = [("wr_seq", "wb_agent_c"), ("bench_a_actions", "bus_agent_c"),
-              ("bench_a_env", "bench_a_env_c"), ("activities", "env_c")]
+              ("bench_a_env", "bench_a_env_c"),
+              ("bench_a_env_activities", "bench_a_env_c"), ("activities", "env_c")]
 
 
 def _pssc():

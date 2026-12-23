@@ -23,15 +23,17 @@ def bench_a_actions():
     return actions.pss_file(lift, "bus_agent_c", HEADER)
 
 
-def bench_a_env():
+def bench_a_env(activities=False):
     """Bench A's env as the component tree (design §6.5): the actions in
     ``bus_agent_c``, the instance paths set by ``bench_a_env_c``, and the
-    virtual sequence ``vseq_mix`` as a compound action there (§6.6)."""
+    virtual sequence ``vseq_mix`` there: one leaf action, or with *activities*
+    a compound action (§6.6)."""
+    from psslift import config
     from psslift.lift import components
     from psslift.model.uvm.seqr import bind, resolve
     from psslift.model.uvm.tree import tree
     fe = load([str(BENCH_A), str(BENCH_A_TB)])
-    seqs = sequences(fe)
+    seqs = config.apply(config.Config(activities=activities), sequences(fe))
     t = tree(fe, "bench_a_env", path="uvm_test_top.env")
     bindings, _rows = bind(fe, seqs, t)
     seqs = resolve(fe, seqs, t, bindings)
@@ -43,6 +45,7 @@ def bench_a_env():
 CASES = {
     "bench_a_actions": bench_a_actions,
     "bench_a_env": bench_a_env,
+    "bench_a_env_activities": lambda: bench_a_env(activities=True),
 }
 
 #: SV glue goldens (tests/golden/sv/<name>.sv), each beside the PSS golden

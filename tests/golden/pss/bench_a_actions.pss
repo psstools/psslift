@@ -19,10 +19,6 @@ import target function void psslift_types_seq_args0(bit t_bit, bit[8] t_bits, bi
 import target function void psslift_write_seq(chandle component_h, bit[32] base_addr, bit[32] count, bit[32] wdata);
 
 component bus_agent_c : uvm_component_c {
-    resource seqr_r {}
-    pool [1] seqr_r seqr_p;
-    bind seqr_p *;
-
     action burst_write_seq_a : write_seq_a {
         rand bit[4] tag;
         exec body {
@@ -34,14 +30,12 @@ component bus_agent_c : uvm_component_c {
     abstract action bus_base_seq_a {
         rand bit[32] base_addr;
         rand bit[32] count;
-        lock seqr_r seqr;
         constraint c_count { count in [1..8]; }
     }
 
     action read_seq_a {
         rand bit[32] addr;
         bit[32]      rdata;
-        lock seqr_r seqr;
         exec body {
             psslift_read_seq(comp.component_h, addr);
             rdata = psslift_read_seq_get_rdata();
@@ -68,7 +62,6 @@ component bus_agent_c : uvm_component_c {
         rand bit[8]   t_fixed[4];
         rand op_e     t_enums[2];
         rand bit[100] t_wide;
-        lock seqr_r seqr;
         constraint c_each {
             foreach (t_fixed[i]) {
                 t_fixed[i] < 100;

@@ -68,6 +68,40 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
+    virtual task psslift_vseq_fill_check(input bit [63:0] component_h, input bit [9:0] base);
+      dpram_tb_pkg::dpram_vseqr seqr;
+      dpram_tb_pkg::vseq_fill_check seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
+      if (component_h == 0)  // the root component is the env itself
+        component_h = pss_uvm_handle_table::to_handle(get_root());
+      seqr = pss_uvm_handle #(dpram_tb_pkg::dpram_vseqr)::get(psslift_seqr(component_h, "vseqr", "vseq_fill_check"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
+      seq = dpram_tb_pkg::vseq_fill_check::type_id::create({"psslift_", seqr.get_full_name(), "_vseq_fill_check"});
+      if (!seq.randomize() with {
+            base == local::base;
+          })
+        `uvm_error("PSSLIFT", $sformatf("a constraint of vseq_fill_check refused the PSS values (base=%0d); see lift-report.md", base))
+      seq_base = seq;
+      seq_base.start(seqr);
+    endtask
+
+    virtual task psslift_vseq_port_mix(input bit [63:0] component_h, input bit [31:0] n);
+      dpram_tb_pkg::dpram_vseqr seqr;
+      dpram_tb_pkg::vseq_port_mix seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
+      if (component_h == 0)  // the root component is the env itself
+        component_h = pss_uvm_handle_table::to_handle(get_root());
+      seqr = pss_uvm_handle #(dpram_tb_pkg::dpram_vseqr)::get(psslift_seqr(component_h, "vseqr", "vseq_port_mix"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
+      seq = dpram_tb_pkg::vseq_port_mix::type_id::create({"psslift_", seqr.get_full_name(), "_vseq_port_mix"});
+      if (!seq.randomize() with {
+            n == local::n;
+          })
+        `uvm_error("PSSLIFT", $sformatf("a constraint of vseq_port_mix refused the PSS values (n='h%0h); see lift-report.md", n))
+      seq_base = seq;
+      seq_base.start(seqr);
+    endtask
+
     virtual task psslift_write_seq(input bit [63:0] component_h, input bit [9:0] waddr, input bit [31:0] wdata, input bit [3:0] wbe);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::write_seq seq;

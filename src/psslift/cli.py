@@ -7,6 +7,7 @@ with status 2.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import subprocess
 import sys
@@ -85,6 +86,11 @@ def _parser() -> argparse.ArgumentParser:
                      help="the pss-uvm-pkg source tree flow.yaml compiles "
                           "(default: $PSS_UVM, else packages/pss-uvm-pkg here "
                           "or in a directory above)")
+    uvm.add_argument("--activities", action="store_true",
+                     help="lift a sequence that only starts other sequences "
+                          "to a PSS activity of their actions (default: one "
+                          "action that runs its body in SV); also "
+                          "`activities = true` in psslift.toml")
     uvm.add_argument("--strict", action="store_true",
                      help="exit 1 when the report has a constraint or body "
                           "row to answer")
@@ -155,6 +161,8 @@ def _uvm(args: argparse.Namespace) -> int:
     except config.ConfigError as e:
         print(f"psslift uvm: {e}", file=sys.stderr)
         return FAILED
+    if args.activities:
+        cfg = dataclasses.replace(cfg, activities=True)
     root = os.getcwd()
     fe = load(_bench_argv(args), keep_going=args.keep_going)
     out, comp = args.out, args.comp or "lift_c"

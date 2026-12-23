@@ -12,12 +12,13 @@ actions, imports and type declarations for them:
   derived block of the same name overrides the base's, as in SV.
 - Rand fields whose type did not lift, or that ``rand_mode(0)`` turns off,
   are left out; the constraints that use them are already residual.
-- The root of each chain locks the sequencer resource, unless no leaf
-  sequence is in the chain.
-- A compositional sequence (``BodyClass.COMPOSITIONAL``) is a compound
-  action: its rand fields and constraints, and its activity with each
-  ``model.Start`` as ``do <action> [with {...}]`` (``to_activity``); no
-  import, exec or lock. Its started classes lift with it.
+- No action claims its sequencer: two actions on one sequencer may run in
+  parallel, and UVM arbitration orders their items.
+- A compositional sequence (``BodyClass.COMPOSITIONAL``; ``config.apply``
+  keeps it only with ``activities`` on) is a compound action: its rand
+  fields and constraints, and its activity with each ``model.Start`` as
+  ``do <action> [with {...}]`` (``to_activity``); no import or exec. Its
+  started classes lift with it.
 - A concrete action calls ``psslift_<cls>(component_h, <lifted rand fields in
   declaration order>)``, then ``psslift_<cls>_get_<f>()`` for each output of
   a scalar type (sv-api returns one 64-bit word per call). ``component_h`` is
@@ -46,10 +47,6 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.lift import ir
 from psslift.model import BodyClass, ConstraintBlock, SeqClass, Start
-
-#: The sequencer resource every lifted action locks (design §6.4).
-SEQR_RESOURCE = "seqr_r"
-SEQR_LOCK = "seqr"
 
 #: pss-uvm-pkg's PSS package, the base of every lifted component in it, and
 #: that base's handle of the UVM component.
@@ -149,17 +146,12 @@ def lift_actions(seqs: Sequence[SeqClass], *,
     by_name = {s.cls: s for s in seqs}
     sequencers = sequencers or {}
     lifted: Dict[str, SeqClass] = {}
-    locked: set = set()
     for s in seqs:
         if s.body not in (BodyClass.LEAF, BodyClass.COMPOSITIONAL):
             continue
         cur: Optional[SeqClass] = s
         while cur is not None and cur.cls not in lifted:
             lifted[cur.cls] = cur
-            cur = by_name.get(cur.base) if cur.base else None
-        cur = s if s.body is BodyClass.LEAF else None
-        while cur is not None and cur.cls not in locked:
-            locked.add(cur.cls)
             cur = by_name.get(cur.base) if cur.base else None
     handle = ir.Member(ir.Ref("comp"), HANDLE)
     actions: List[ir.Action] = []
@@ -219,8 +211,6 @@ def lift_actions(seqs: Sequence[SeqClass], *,
             extends=action_name(base.cls, renames) if base else None,
             abstract=not concrete,
             fields=tuple(fields),
-            claims=() if base or s.cls not in locked
-            else (ir.Lock(SEQR_RESOURCE, SEQR_LOCK),),
             constraints=blocks,
             execs=execs,
             comment=None if concrete else
@@ -294,12 +284,10 @@ def seqr_path(s: SeqClass, by_name: Mapping[str, SeqClass],
 
 def component(name: str, lift: ActionsLift) -> ir.Component:
     """A component holding *lift*'s actions (not its imports, which are at
-    file scope) and its sequencer resource (the shape of design §6.4; §6.5
-    places them). Its parent sets ``fullname``, here to the sequencer itself."""
+    file scope; the shape of design §6.4, §6.5 places them). Its parent sets
+    ``fullname``, here to the sequencer itself."""
     return ir.Component(
         name,
-        resources=(ir.Resource(SEQR_RESOURCE),),
-        pools=(ir.Pool(SEQR_RESOURCE, "seqr_p", size=1),),
         actions=lift.actions,
         extends=COMPONENT,
     )

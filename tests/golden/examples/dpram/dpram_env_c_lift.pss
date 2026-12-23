@@ -5,18 +5,15 @@ import pss_uvm_pkg::*;
 import target function void psslift_burst_write_seq(chandle component_h, bit[10] base, bit[32] len, bit[32] bdata_0, bit[32] bdata_1, bit[32] bdata_2, bit[32] bdata_3, bit[32] bdata_4, bit[32] bdata_5, bit[32] bdata_6, bit[32] bdata_7);
 import target function void psslift_rand_rw_seq(chandle component_h, bit is_write, bit[10] rw_addr, bit[32] rw_data);
 import target function void psslift_read_seq(chandle component_h, bit[10] raddr);
+import target function void psslift_vseq_fill_check(chandle component_h, bit[10] base);
+import target function void psslift_vseq_port_mix(chandle component_h, bit[32] n);
 import target function void psslift_write_seq(chandle component_h, bit[10] waddr, bit[32] wdata, bit[4] wbe);
 
 component dpram_agent_c : uvm_component_c {
-    resource seqr_r {}
-    pool [1] seqr_r seqr_p;
-    bind seqr_p *;
-
     action burst_write_seq_a {
         rand bit[10] base;
         rand bit[32] len;
         rand bit[32] bdata[8];
-        lock seqr_r seqr;
         constraint c_data {
             foreach (bdata[i]) {
                 bdata[i] != 0;
@@ -36,7 +33,6 @@ component dpram_agent_c : uvm_component_c {
         rand bit     is_write;
         rand bit[10] rw_addr;
         rand bit[32] rw_data;
-        lock seqr_r seqr;
         constraint c_addr {
             rw_addr in [0..255];
             rw_addr[1:0] == 0;
@@ -49,7 +45,6 @@ component dpram_agent_c : uvm_component_c {
 
     action read_seq_a {
         rand bit[10] raddr;
-        lock seqr_r seqr;
         constraint c_raddr { raddr[1:0] == 0; }
         exec body {
             psslift_read_seq(comp.component_h, raddr);
@@ -60,7 +55,6 @@ component dpram_agent_c : uvm_component_c {
         rand bit[10] waddr;
         rand bit[32] wdata;
         rand bit[4]  wbe;
-        lock seqr_r seqr;
         constraint c_waddr { waddr[1:0] == 0; }
         constraint c_wbe { wbe != 0; }
         exec body {
@@ -84,36 +78,16 @@ component dpram_env_c : uvm_component_c {
             base[1:0] == 0;
             (bit[32])base <= 1024 - 16;
         }
-        activity {
-            repeat (i : 4) {
-                do dpram_agent_c::write_seq_a with {
-                    comp == this.comp.port_a;
-                    (bit[32])waddr == (bit[32])base + 4 * i;
-                };
-            }
-            repeat (i : 4) {
-                do dpram_agent_c::read_seq_a with {
-                    comp == this.comp.port_b;
-                    (bit[32])raddr == (bit[32])base + 4 * i;
-                };
-            }
+        exec body {
+            psslift_vseq_fill_check(comp.component_h, base);
         }
     }
 
     action vseq_port_mix_a {
         rand bit[32] n;
         constraint c_n { n in [1..4]; }
-        activity {
-            repeat (n) {
-                parallel {
-                    do dpram_agent_c::rand_rw_seq_a with { comp == this.comp.port_a; };
-                    do dpram_agent_c::rand_rw_seq_a with { comp == this.comp.port_b; };
-                }
-                select {
-                    [1]: do dpram_agent_c::burst_write_seq_a with { comp == this.comp.port_a; };
-                    [1]: do dpram_agent_c::read_seq_a with { comp == this.comp.port_b; };
-                }
-            }
+        exec body {
+            psslift_vseq_port_mix(comp.component_h, n);
         }
     }
 }

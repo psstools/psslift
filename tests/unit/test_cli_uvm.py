@@ -131,16 +131,24 @@ def test_a_bad_config_fails(tmp_path, capsys):
 BENCH_A_TB = BENCH_A.parent / "bench_a_tb.sv"
 
 
-@pytest.fixture(scope="module")
-def lifted_env(tmp_path_factory):
-    out = tmp_path_factory.mktemp("lifted_env")
+def _lift_env(out, *opts):
     with pytest.MonkeyPatch.context() as mp:   # report paths as the golden's
         mp.chdir(BENCH_A.parent)
         rc = cli.main(["uvm", str(BENCH_A), str(BENCH_A_TB), "--env",
                        "bench_a_env", "-o", str(out), "--config",
                        str(out / "none.toml"), "--top", "bench_a_top",
-                       "--export", "bench_a_tb::vseq_mix"])
+                       "--export", "bench_a_tb::vseq_mix", *opts])
     return rc, out
+
+
+@pytest.fixture(scope="module")
+def lifted_env(tmp_path_factory):
+    return _lift_env(tmp_path_factory.mktemp("lifted_env"))
+
+
+@pytest.fixture(scope="module")
+def lifted_activities(tmp_path_factory):
+    return _lift_env(tmp_path_factory.mktemp("lifted_act"), "--activities")
 
 
 def test_env_writes_the_component_tree(lifted_env):
@@ -160,15 +168,34 @@ def test_env_glue_finds_the_sequencer_under_the_agent(lifted_env):
 def test_env_glue_starts_a_vseq_on_the_virtual_sequencer(lifted_env):
     _, out = lifted_env
     glue = (out / "bench_a_env_c_lift_glue_pkg.sv").read_text()
-    assert "pss_uvm_handle #(bench_a_tb::bench_a_vseqr)::get(psslift_seqr(" \
-        "component_h, \"vseqr\", \"vseq_fallback\"));" in glue
+    for vseq in ("vseq_mix", "vseq_fallback"):
+        assert "pss_uvm_handle #(bench_a_tb::bench_a_vseqr)::get(" \
+            f"psslift_seqr(component_h, \"vseqr\", \"{vseq}\"));" in glue
+
+
+def test_activities_option_lifts_a_vseq_to_an_activity(lifted_activities):
+    rc, out = lifted_activities
+    assert rc == 0
+    assert _body(out / "bench_a_env_c_lift.pss") == \
+        _body(GOLDEN / "pss" / "bench_a_env_activities.pss")
+    glue = (out / "bench_a_env_c_lift_glue_pkg.sv").read_text()
     assert "psslift_vseq_mix" not in glue    # compound: no glue task
+    assert "psslift_vseq_fallback" in glue   # refused: still a leaf
 
 
-def test_env_report_locates_the_refused_body_node(lifted_env):
-    _, out = lifted_env
+def test_activities_in_the_config_file_is_the_option(tmp_path):
+    (tmp_path / "none.toml").write_text("activities = true\n")
+    rc, out = _lift_env(tmp_path)
+    assert rc == 0
+    assert _body(out / "bench_a_env_c_lift.pss") == \
+        _body(GOLDEN / "pss" / "bench_a_env_activities.pss")
+
+
+def test_env_report_locates_the_refused_body_node(lifted_activities):
+    _, out = lifted_activities
     rep = json.loads((out / "lift-report.json").read_text())
-    (row,) = [r for r in rep["rows"] if r["cls"] == "bench_a_tb::vseq_fallback"]
+    (row,) = [r for r in rep["rows"] if r["cls"] == "bench_a_tb::vseq_fallback"
+              and r["severity"] == "warning"]
     assert row["category"] == "body"
     assert row["loc"]["line"] == 113 and "delay" in row["reason"]
 

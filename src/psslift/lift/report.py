@@ -125,6 +125,13 @@ def _body_row(s: SeqClass) -> Optional[Row]:
     return Row("body", why, s.loc, severity="warning", fix=_skip_fix(s.cls))
 
 
+def _starts_row(s: SeqClass) -> Row:
+    return Row("body", "§6.6: starts other sequences: lifted as one action. "
+               "PSS does not know what else its body uses (such as DMA "
+               "channels), so running it in parallel with other actions may "
+               "conflict", s.loc, severity="info")
+
+
 def _residuals(items: Iterable[object]) -> List[ir.Residual]:
     return [c for c in items if isinstance(c, ir.Residual)]
 
@@ -180,11 +187,17 @@ def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
                         s.cls)
             for n in b.notes:
                 add(n, s.cls)
-        classes.append(ClassStatus(s.cls, s.loc, s.body.value, status, action,
+        body = s.body
+        if body is BodyClass.COMPOSITIONAL and not cfg.as_activity(s):
+            body = BodyClass.LEAF
+        classes.append(ClassStatus(s.cls, s.loc, body.value, status, action,
                                    tuple(blocks)))
         if action is None:
             continue
-        add(s.body_refusal, s.cls)
+        if cfg.activities and s.cls not in cfg.force_lift:
+            add(s.body_refusal, s.cls)       # asked for an activity, got none
+        if (s.compound or s.body_refusal) and not cfg.as_activity(s):
+            add(_starts_row(s), s.cls)
         for f in list(s.rand_fields) + list(s.outputs):
             if f.declared_in == s.cls or f.declared_in not in by_name:
                 add(f.refusal, s.cls)

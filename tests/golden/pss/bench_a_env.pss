@@ -17,12 +17,10 @@ import target function bit[32] psslift_read_seq_get_rdata();
 import target function void psslift_types_seq(chandle component_h, bit[4] t_struct_hi, bit[8] t_fixed_0, bit[8] t_fixed_1, bit[8] t_fixed_2, bit[8] t_fixed_3, op_e t_enums_0, op_e t_enums_1);
 import target function void psslift_types_seq_args0(bit t_bit, bit[8] t_bits, bit[8] t_ubyte, bit[64] t_ulong, bit[8] t_alias, int[12] t_sbits, int[8] t_byte, int[16] t_short, int[64] t_long, bit[4] t_logic, bit t_reg, int t_integer, int t_int, op_e t_enum, speed_e t_cenum, bit[4] t_struct_lo);
 import target function void psslift_vseq_fallback(chandle component_h);
+import target function void psslift_vseq_mix(chandle component_h, bit[32] n, bit both);
 import target function void psslift_write_seq(chandle component_h, bit[32] base_addr, bit[32] count, bit[32] wdata);
 
 component bench_a_env_c : uvm_component_c {
-    resource seqr_r {}
-    pool [1] seqr_r seqr_p;
-    bind seqr_p *;
     bus_agent_c agent;
     bus_agent_c agent2;
 
@@ -32,7 +30,6 @@ component bench_a_env_c : uvm_component_c {
     }
 
     action vseq_fallback_a {
-        lock seqr_r seqr;
         exec body {
             psslift_vseq_fallback(comp.component_h);
         }
@@ -42,32 +39,13 @@ component bench_a_env_c : uvm_component_c {
         rand bit[32] n;
         rand bit     both;
         constraint c_n { n in [1..3]; }
-        activity {
-            repeat (n) {
-                parallel {
-                    do bus_agent_c::write_seq_a with {
-                        comp == this.comp.agent;
-                        count == 1;
-                    };
-                    do bus_agent_c::read_seq_a with { comp == this.comp.agent2; };
-                }
-            }
-            if (both != 0) {
-                do bus_agent_c::write_seq_a with { comp == this.comp.agent2; };
-            }
-            select {
-                [3]: do bus_agent_c::write_seq_a with { comp == this.comp.agent; };
-                [1]: do bus_agent_c::read_seq_a with { comp == this.comp.agent; };
-            }
+        exec body {
+            psslift_vseq_mix(comp.component_h, n, both);
         }
     }
 }
 
 component bus_agent_c : uvm_component_c {
-    resource seqr_r {}
-    pool [1] seqr_r seqr_p;
-    bind seqr_p *;
-
     action burst_write_seq_a : write_seq_a {
         rand bit[4] tag;
         exec body {
@@ -79,14 +57,12 @@ component bus_agent_c : uvm_component_c {
     abstract action bus_base_seq_a {
         rand bit[32] base_addr;
         rand bit[32] count;
-        lock seqr_r seqr;
         constraint c_count { count in [1..8]; }
     }
 
     action read_seq_a {
         rand bit[32] addr;
         bit[32]      rdata;
-        lock seqr_r seqr;
         exec body {
             psslift_read_seq(comp.component_h, addr);
             rdata = psslift_read_seq_get_rdata();
@@ -113,7 +89,6 @@ component bus_agent_c : uvm_component_c {
         rand bit[8]   t_fixed[4];
         rand op_e     t_enums[2];
         rand bit[100] t_wide;
-        lock seqr_r seqr;
         constraint c_each {
             foreach (t_fixed[i]) {
                 t_fixed[i] < 100;
