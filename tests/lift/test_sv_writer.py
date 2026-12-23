@@ -223,6 +223,17 @@ def test_root_component_is_the_env_itself():
     assert "component_h = pss_uvm_handle_table::to_handle(get_root());" in text
 
 
+def test_flow_passes_language_options_to_the_build():
+    paths = flow_writer.PsscPaths("/rt/bc.sv", "/rt", "/pssvm", "/rt/l.so")
+    args = flow_writer.language_args(
+        "vlt", {"v": "1364-2001", "vh": "1364-1995"}, "1ns/1ps")
+    text = flow_writer.flow("c", ["/b/tb.sv"], ["top"], paths, "/pu", args=args)
+    assert ('      args: ["+1364-2001ext+v", "+1364-1995ext+vh", '
+            '"--timescale", "1ns/1ps"]\n  - name: run') in text
+    assert flow_writer.language_args("vlt", {}, None) == []
+    assert flow_writer.language_args("vcs", {"v": "1364-2001"}, None) == []
+
+
 @pytest.mark.parametrize("sim,lines", [
     ("vlt", ['      - "verilator+seed+${{ seed }}"']),
     ("vcs", ['      - "ntb_random_seed=${{ seed }}"']),

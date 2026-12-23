@@ -253,3 +253,18 @@ def test_py_engine_with_env_warns(tmp_path, capsys):
     for engine, warned in (("py", True), ("c", False)):
         assert cli.main(argv + ["--engine", engine]) == 0
         assert ("--engine py cannot run" in capsys.readouterr().err) is warned
+
+
+def test_language_options_reach_the_build(tmp_path, capsys):
+    """The filelist's keyword version goes to Verilator; for another
+    simulator psslift says that it does not pass it on."""
+    fl = tmp_path / "b.f"
+    fl.write_text(f"+1364-2001ext+v\n--timescale 1ns/10ps\n{BENCH_A}\n")
+    argv = ["uvm", "-f", str(fl), "--config", str(tmp_path / "none.toml"),
+            "--top", "t"]
+    for sim, passed in (("vlt", True), ("vcs", False)):
+        out = tmp_path / sim
+        assert cli.main(argv + ["--sim", sim, "-o", str(out)]) == 0
+        assert ("does not pass on" in capsys.readouterr().err) is not passed
+        assert ('args: ["+1364-2001ext+v", "--timescale", "1ns/10ps"]'
+                in (out / "flow.yaml").read_text()) is passed

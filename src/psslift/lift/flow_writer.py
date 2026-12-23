@@ -29,7 +29,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Mapping, Optional, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -152,14 +152,27 @@ def _sim_seed(sim: str) -> List[str]:
     return out + [f"      - \"{v}\"" for v in values]
 
 
+def language_args(sim: str, keywords: Mapping[str, str],
+                  timescale: Optional[str]) -> List[str]:
+    """The options of *sim* for the filelist's ``+1364-2001ext+v`` (*keywords*,
+    extension -> version) and ``--timescale``: Verilator's, whose spelling
+    the filelist uses. Empty for the others, which the caller reports."""
+    if sim != "vlt":
+        return []
+    out = [f"+{version}ext+{ext}" for ext, version in keywords.items()]
+    return out + (["--timescale", timescale] if timescale else [])
+
+
 def flow(comp: str, bench: Sequence[str], top: Sequence[str],
          paths: PsscPaths, pss_uvm: str, incdirs: Sequence[str] = (),
          defines: Sequence[str] = (), export: str = "",
-         sim: str = "vlt", header: Tuple[str, ...] = ()) -> str:
+         sim: str = "vlt", header: Tuple[str, ...] = (),
+         args: Sequence[str] = ()) -> str:
     """``flow.yaml`` for the outputs of a lift of *comp*, in the directory
     that holds them. *bench* is the user's source files in compile order,
     *top* the bench's top modules, *pss_uvm* the pss-uvm-pkg source tree
-    (``pss_uvm_dir``)."""
+    (``pss_uvm_dir``), *args* more options for the simulator's build
+    (``language_args``)."""
     zbc, api = f"build/{comp}.zbc", f"build/{comp}_rt_pkg.sv"
     rt_dir, rt_name = os.path.split(paths.rt_bc)
     out = [f"# {h}" for h in header]
@@ -270,6 +283,8 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             "    with:",
             f"      top: {_list(top)}",
             f"      dpilibs: [{paths.lib}]",
+            *(["      args: [" + ", ".join(f'"{a}"' for a in args) + "]"]
+              if args else []),
             "  - name: run",
             f"    uses: hdlsim.{sim}.SimRun",
             "    needs: " + _list(["build", *(["py-env"] if paths.engine

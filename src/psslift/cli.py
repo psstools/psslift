@@ -253,13 +253,20 @@ def _uvm(args: argparse.Namespace) -> int:
                   f"runtime ({e})", file=sys.stderr)
         else:
             bench = [os.path.abspath(f) for f in fe.inputs.files]
+            language = (args.sim, fe.inputs.keywords, fe.inputs.timescale)
+            build_args = flow_writer.language_args(*language)
+            if any(language[1:]) and not build_args:
+                print("psslift uvm: warning: flow.yaml does not pass on the "
+                      "keyword version (+...ext+) and --timescale for "
+                      f"--sim {args.sim}: add that simulator's options to "
+                      "`args` of its build task", file=sys.stderr)
             _write(out, "flow.yaml", flow_writer.flow(
                 comp, bench, top, paths, pss_uvm,
                 incdirs=[os.path.abspath(d) for d in fe.inputs.incdirs],
                 defines=fe.inputs.defines,
                 export=_export(args.export, dict(lift.classes),
                                homes, comp),
-                sim=args.sim, header=header))
+                sim=args.sim, header=header, args=build_args))
 
     print(f"psslift uvm: {len(lift.classes)} actions, "
           f"{rep.count('error')} errors, {rep.count('warning')} warnings; "

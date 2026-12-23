@@ -18,7 +18,9 @@ Every subcommand reads a bench the same way:
 A filelist can also hold `+1364-2001ext+v` (or another IEEE 1364 or 1800
 version), which reserves only that version's keywords in `.v` files, and
 `--timescale 1ns/1ps`, for design elements that set none (that is also the
-default). Other options are ignored, each with a warning row.
+default). `psslift uvm` passes both on to Verilator in `flow.yaml`; for another
+`--sim` it warns, and you add that simulator's options to `args` of the `build`
+task. Other options are ignored, each with a warning row.
 
 slang is stricter than some simulators: it refuses, for example, a covergroup
 bin named `stop`, or a name that reaches a package only through another
