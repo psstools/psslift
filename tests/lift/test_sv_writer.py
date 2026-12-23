@@ -1,5 +1,6 @@
 """SV glue writer (design §7.1, plan P1c.1)."""
 import difflib
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -242,6 +243,40 @@ def test_flow_passes_language_options_to_the_build():
             '"--timescale", "1ns/1ps"]\n  - name: run') in text
     assert flow_writer.language_args("vlt", {}, None) == []
     assert flow_writer.language_args("vcs", {"v": "1364-2001"}, None) == []
+
+
+def test_flow_picks_up_an_edited_scenario(tmp_path):
+    """The PSS image is made on every run; the SV package is replaced only
+    when it differs, so that the simulator is not rebuilt for nothing."""
+    import yaml
+    paths = flow_writer.PsscPaths("/rt/bc.sv", "/rt", "/pssvm", "/rt/l.so")
+    flow = yaml.safe_load(flow_writer.flow("c", ["/b/tb.sv"], ["top"], paths, "/pu"))
+    task = next(t for t in flow["package"]["tasks"] if t["name"] == "pss-api")
+    assert task["uptodate"] is False
+
+    # a stand-in pssc: the image is c_lift.pss, the API is its first line
+    (tmp_path / "bin").mkdir()
+    pssc = tmp_path / "bin/pssc"
+    pssc.write_text('#!/bin/sh\nif [ $1 = build ]; then cat c_lift.pss > $3; '
+                    'else head -1 $4 > $3; fi\n')
+    pssc.chmod(0o755)
+    model, image = tmp_path / "c_lift.pss", tmp_path / "build/c.zbc"
+    api = tmp_path / "build/c_rt_pkg.sv"
+
+    def run(text):
+        model.write_text(text)
+        body = task["run"].replace("${{ srcdir }}", str(tmp_path)).replace("${{ pss }}", "")
+        subprocess.run(["bash", "-c", body], check=True, env={
+            **os.environ, "PATH": f"{tmp_path}/bin:{os.environ['PATH']}"})
+        assert image.read_text() == text
+        assert sorted(p.name for p in api.parent.iterdir()) == ["c.zbc", "c_rt_pkg.sv"]
+
+    run("api 1\nbody 1\n")
+    os.utime(api, (1, 1))
+    run("api 1\nbody 2\n")
+    assert api.stat().st_mtime == 1
+    run("api 2\nbody 2\n")
+    assert api.read_text() == "api 2\n" and api.stat().st_mtime != 1
 
 
 @pytest.mark.parametrize("sim,lines", [

@@ -7,7 +7,8 @@ command sequence (pssc ``examples/fw_wb_dma_uvm``) for the lifted model:
    action exported, then ``pssc sv-api`` for its typed SV package, both into
    ``build/`` beside the flow. pss-uvm-pkg's PSS package is compiled with
    the model, so a scenario can import it; ``-D pss=...`` adds PSS files (a scenario
-   written against the lifted actions).
+   written against the lifted actions). It runs every time, so an edited
+   PSS file takes effect, and replaces the SV package only if it differs.
 2. The SV runtime (by default pssc's C engine over DPI-C, so no Python in the
    simulator; or pyvm, pssc's Python VM, over pyhdl-if), pss-uvm-pkg, the
    sv-api package, the user's bench, the
@@ -212,6 +213,8 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             "  tasks:",
             "  - name: pss-api",
             "    desc: The PSS image and its typed SV API (pssc build, pssc sv-api)",
+            # dfm sees no change of the .pss files themselves: always run
+            "    uptodate: false",
             "    shell: bash",
             "    run: |",
             "      set -e",
@@ -219,7 +222,10 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             f"      pssc build --image {zbc} --root {comp} --api "
             f"--export-action '*' {pss_uvm}/src/pss/pss_uvm_pkg.pss "
             f"{comp}_lift.pss ${{{{ pss }}}}",
-            f"      pssc sv-api -o {api} {zbc}",
+            f"      pssc sv-api -o {api}.new {zbc}",
+            # an unchanged API keeps its time, so the simulator is not rebuilt
+            f"      if cmp -s {api}.new {api}; then rm {api}.new; "
+            f"else mv {api}.new {api}; fi",
             "  - name: uvm",
             f"    uses: hdlsim.{sim}.SimLibUVM",
             *_py_rt(paths),

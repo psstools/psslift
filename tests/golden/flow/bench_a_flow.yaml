@@ -32,12 +32,14 @@ package:
   tasks:
   - name: pss-api
     desc: The PSS image and its typed SV API (pssc build, pssc sv-api)
+    uptodate: false
     shell: bash
     run: |
       set -e
       cd ${{ srcdir }} && mkdir -p build
       pssc build --image build/bus_agent_c.zbc --root bus_agent_c --api --export-action '*' /PSS_UVM/src/pss/pss_uvm_pkg.pss bus_agent_c_lift.pss ${{ pss }}
-      pssc sv-api -o build/bus_agent_c_rt_pkg.sv build/bus_agent_c.zbc
+      pssc sv-api -o build/bus_agent_c_rt_pkg.sv.new build/bus_agent_c.zbc
+      if cmp -s build/bus_agent_c_rt_pkg.sv.new build/bus_agent_c_rt_pkg.sv; then rm build/bus_agent_c_rt_pkg.sv.new; else mv build/bus_agent_c_rt_pkg.sv.new build/bus_agent_c_rt_pkg.sv; fi
   - name: uvm
     uses: hdlsim.vlt.SimLibUVM
   - name: pss-rt

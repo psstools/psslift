@@ -227,7 +227,10 @@ test=my_test run`); a run whose parameters alone changed does not rebuild.
 Its `pss` parameter adds PSS files to the lifted model, such as a scenario
 of your own written against the lifted actions: `dfm run -D
 pss=/path/to/scenario.pss -D export=my_comp_c::my_scenario_a run` (leave
-`pss` out rather than set it empty).
+`pss` out rather than set it empty). Every run compiles the PSS files again
+(seconds), so an edit of the scenario or of the lifted model takes effect on
+the next run. With Verilator, the simulator is rebuilt only if the edit
+changes the SV API of the model, such as its exported actions or imports.
 
 Each run of the export within one simulation currently gets the same PSS
 values: the VM seeds every top-level traversal alike. For other values, run
