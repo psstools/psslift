@@ -136,8 +136,10 @@ Paths are under `packages/` unless they start with `docs/`. These are git repos 
   - pss-uvm-pkg 97 / 1: an unexpected `UVM_ERROR` in the bench example.
   - psslift 376 / 0, and its simulations 36 / 0.
   - The eight C engine files that do not import include `test_c_engine_concurrency.py` and `test_c_engine_handles.py`, which this work must rewrite: get them to import first.
+- **A test runner needs one shared tree** (step 2): pssunit's count of failed checks, and what set-up writes, are component fields. With a private copy per call both are lost, and a failed check goes unseen (seen in pssc's `test_pssvm_shim.py`: `checks_failed()` gave 0, not 1). So both engines have a switch, `share_tree`, off by default: while on, every call runs on the initial tree. pssc's test runners turn it on; a bench that starts scenarios does not. In host-abi.md, "Scenario lifecycle".
 
 ## Log
 - 2026-12-23: plan agreed; nothing implemented.
 - 2026-12-23: step 1 done, in be-bc and pssc. No engine code changed.
 - 2026-12-23: old test failures recorded for all five repos. Step 2 designed for pyvm, not started.
+- 2026-12-23: the SV run loop and both engines start actions side by side: no TURN, `call_inside` or `$run_end`. pssc's benches and test runners still use the old calls.
