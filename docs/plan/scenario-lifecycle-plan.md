@@ -5,7 +5,7 @@
 Agreed with the owner on 2026-12-23. This file is the hand-over between sessions: keep the status, findings and log at the end current.
 
 ## Status
-- [ ] 1. Lifecycle written into the specs
+- [x] 1. Lifecycle written into the specs
 - [ ] 2. Tree per scenario, `run_start`/`run_end`, no queue
 - [ ] 3. Context on function calls, `null` rules
 - [ ] 4. `get_context()` in PSS, `sv-api` argument, component-write refusal
@@ -126,7 +126,10 @@ Paths are under `packages/` unless they start with `docs/`. These are git repos 
 - Two actions that lock a `pool [1]`, started that way, also run in turn. Afterwards they overlap, by design.
 
 ## Findings
-None yet.
+- **Where the rulings are** (step 1): be-bc `docs/spec/host-abi.md`, "Scenario lifecycle", with its "Contexts" part; pssc `docs/design/pssvm-in-practice.md` §4.1 (lifecycle) and §3.0.2 (the context argument). The old text is kept and marked superseded. "Concurrent calls" in `host-abi.md` still says what the engines do today: step 2 rewrites it, and also the other mentions of `$run_end`, `WAIT` `TURN` and self-wait in that file and in `pssc/docs/simulation.rst`.
+- **A failed scenario** ends itself and the calls into it, not the others (decided in step 1; the plan only said that the failing one reports).
+- **pssc's compliance suite cannot run here:** it needs pss-corpus, which is not in `packages/`.
 
 ## Log
 - 2026-12-23: plan agreed; nothing implemented.
+- 2026-12-23: step 1 done, in be-bc and pssc. No engine code changed.
