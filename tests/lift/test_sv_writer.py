@@ -199,6 +199,16 @@ def test_host_test_starts_host_seq():
     assert '`include "c_lift_test.svh"' in pkg
 
 
+def test_host_test_runs_statements_around_the_action():
+    text = sv_writer.host_test("c", "b", before=["wait_reset()", "go();"],
+                               after=["stop()"])
+    lines = [ln.strip() for ln in text.splitlines()]
+    order = [lines.index(x) for x in (
+        "phase.raise_objection(this);", "wait_reset();", "go();",
+        "seq.start(null);", "stop();", "phase.drop_objection(this);")]
+    assert order == sorted(order)
+
+
 @pytest.mark.golden
 @pytest.mark.skipif(not frontend.REPO_UVM.is_dir(), reason="packages/uvm/src absent")
 @pytest.mark.parametrize("name", sorted(model_cases.FLOW_CASES))

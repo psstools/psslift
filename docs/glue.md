@@ -208,20 +208,6 @@ objection held, and reports a `uvm_error` unless `passed()`. It extends
 `uvm_test` unless you pass `--test-base`; name the package that declares
 that base with `--test-import` so the test package imports it.
 
-What must run beside the PSS scenario, such as an interrupt service that loops
-until the test ends, belongs in that base. The generated `run_phase` does not
-call `super.run_phase`, so start it earlier:
-
-```systemverilog
-# tests/fixtures/bench_b/bench_b_tb.sv
-    function void start_of_simulation_phase(uvm_phase phase);
-      super.start_of_simulation_phase(phase);
-      fork
-        start_isr();
-      join_none
-    endfunction
-```
-
 ```bash
 psslift uvm -f bench.f --comp bus_agent_c --test-base my_base_test --test-import my_test_pkg -o lifted
 ```
@@ -238,6 +224,22 @@ run` runs the export 20 times. Its `root` parameter sets `+psslift.root=`
 (empty: the lifted root). Its `test` parameter sets `+UVM_TESTNAME=`,
 so a test of your own bench runs natively on the same build (`dfm run -D
 test=my_test run`); a run whose parameters alone changed does not rebuild.
+
+### Setup and cleanup
+
+The generated `run_phase` starts the PSS action at time 0 and does not call
+`super.run_phase`. If your bench has to wait for reset first, or needs an
+interrupt service running beside the scenario, pass those statements with
+`--test-before` and `--test-after`. They run in the generated `run_phase`, with
+the objection held, and can use every member of the test base:
+
+```bash
+psslift uvm -f bench.f --env my_env --test-base my_base_test --test-import my_test_pkg \
+    --test-before 'vif.wait_released()' --test-before 'start_isr()' \
+    --test-after 'stop_isr()' -o lifted
+```
+
+A `--test-after` statement also runs when the PSS action failed.
 Its `pss` parameter adds PSS files to the lifted model, such as a scenario
 of your own written against the lifted actions: `dfm run -D
 pss=/path/to/scenario.pss -D export=my_comp_c::my_scenario_a run` (leave

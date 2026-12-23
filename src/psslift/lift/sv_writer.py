@@ -507,10 +507,15 @@ def _host_seq(comp: str, root_inst: str) -> List[str]:
 
 
 def host_test(comp: str, base: str = "uvm_test",
-              header: Tuple[str, ...] = ()) -> str:
+              header: Tuple[str, ...] = (), before: Sequence[str] = (),
+              after: Sequence[str] = ()) -> str:
     """``<comp>_lift_test.svh``: a test extending *base* that runs
-    ``<comp>_lift_host_seq`` with an objection held (design §7.2). Include
-    it where ``uvm_pkg``, the glue package and *base* are visible."""
+    ``<comp>_lift_host_seq`` with an objection held (design §7.2), between
+    the SV statements *before* and *after*, which see the members of *base*.
+    Include it where ``uvm_pkg``, the glue package and *base* are visible."""
+    def stmts(given: Sequence[str]) -> List[str]:
+        return [f"    {s.strip().rstrip(';').rstrip()};" for s in given]
+
     test, seq = f"{comp}_lift_test", f"{comp}_lift_host_seq"
     out = [f"// {h}" for h in header]
     out += [f"class {test} extends {base};",
@@ -523,11 +528,13 @@ def host_test(comp: str, base: str = "uvm_test",
             "  task run_phase(uvm_phase phase);",
             f"    {seq} seq;",
             "    phase.raise_objection(this);",
+            *stmts(before),
             f"    seq = {seq}::type_id::create(\"psslift_host_seq\");",
             "    seq.start(null);",
             "    if (!seq.passed())",
             "      `uvm_error(\"PSSLIFT\", {seq.action, \" failed; the PSSVM "
             "errors above say where\"})",
+            *stmts(after),
             "    phase.drop_objection(this);",
             "  endtask",
             "endclass", ""]

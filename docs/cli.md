@@ -44,6 +44,7 @@ psslift uvm -f bench.f --uvm packages/uvm/src --env bench_a_env --out lifted
 | `--export ACTION` | the action `flow.yaml` runs, such as `bus_agent_c::write_seq_a`; a lifted SV class (`bench_a_tb::vseq_mix`) names its action |
 | `--test-base CLASS` | the class the generated test extends (default `uvm_test`) |
 | `--test-import PKG` | a package the test package imports; repeat for several |
+| `--test-before STMT`, `--test-after STMT` | an SV statement the generated test runs before or after the PSS action ([setup and cleanup](glue.md#setup-and-cleanup)); repeat for several, in order |
 | `--sim SIM` | the dv-flow simulator `flow.yaml` uses (default `vlt`, Verilator) |
 | `--engine {c,py}` | the PSS engine in the simulation: `c` (default), pssc's C engine over DPI-C, with no Python in the simulator, or `py`, pssc's Python VM over pyhdl-if ([limits](#the-python-engine)) |
 | `--pss-uvm DIR` | the [pss-uvm-pkg](https://github.com/psstools/pss-uvm-pkg) source tree `flow.yaml` compiles (default: `$PSS_UVM`, else `packages/pss-uvm-pkg` in the current directory or one above it, else in psslift's own checkout) |

@@ -76,6 +76,14 @@ def _parser() -> argparse.ArgumentParser:
                      default=[],
                      help="a package the test package imports (the one "
                           "declaring --test-base)")
+    uvm.add_argument("--test-before", metavar="STMT", action="append",
+                     default=[],
+                     help="an SV statement the generated test runs before the "
+                          "PSS action, such as a call of a --test-base task "
+                          "that waits for reset; repeat for several, in order")
+    uvm.add_argument("--test-after", metavar="STMT", action="append",
+                     default=[],
+                     help="the same, after the PSS action")
     uvm.add_argument("--sim", metavar="SIM", default="vlt",
                      help="the dv-flow hdlsim simulator for flow.yaml (default: vlt)")
     uvm.add_argument("--engine", choices=("c", "py"), default="c",
@@ -227,7 +235,8 @@ def _uvm(args: argparse.Namespace) -> int:
                           at_root=[k for k, v in homes.items() if v == comp],
                           optional=optional, handles=handles))
     _write(out, f"{comp}_lift_test.svh",
-           sv_writer.host_test(comp, args.test_base, header))
+           sv_writer.host_test(comp, args.test_base, header,
+                               args.test_before, args.test_after))
     _write(out, f"{comp}_lift_test_pkg.sv",
            sv_writer.wrap_test(comp, args.test_import, header))
     rep = report.build(read, lift, diags=fe.diags, cfg=cfg, root=root,

@@ -52,8 +52,8 @@ def test_native(tmp_path):
     assert "hs=1" in log and "hs=0" in log and "[HS_ITEM]" in log
 
 
-def _lift(out, export, base="bench_b_base_test"):
-    """Lift Bench B's *export* into *out*, its test derived from *base*; the
+def _lift(out, export, *options):
+    """Lift Bench B's *export* into *out* with more psslift *options*; the
     env to run its flow with."""
     if shutil.which("verilator", path=_path()) is None:
         pytest.skip("no verilator")
@@ -65,8 +65,8 @@ def _lift(out, export, base="bench_b_base_test"):
          *(str(BENCH / f"bench_b_{f}.sv") for f in ("ral", "env", "seq", "tb")),
          "--config", str(toml), "--env", "bench_b_env_pkg::dma_env",
          "--root-inst", "uvm_test_top.env", "--top", "bench_b_top",
-         "--export", export, "--test-base", f"bench_b_tb::{base}",
-         "--test-import", "bench_b_tb", "-o", str(out)],
+         "--export", export, "--test-base", "bench_b_tb::bench_b_base_test",
+         "--test-import", "bench_b_tb", *options, "-o", str(out)],
         env=env, capture_output=True, text=True)
     (out / "lift.log").write_text(lift.stdout + lift.stderr)
     assert lift.returncode == 0, lift.stderr
@@ -239,11 +239,12 @@ extend component dma_env_c {
 
 
 # A transfer with int_en waits for the bench's interrupt service, which the
-# test base runs. That service is dma_isr_vseq, which loops until another
+# generated test starts and stops around the PSS action. That service is dma_isr_vseq, which loops until another
 # thread sets stop_req: the report warns about it, and from PSS it ends only
 # if stop_req is set from the start (it then just unmasks the interrupts).
 def test_transfers_end_by_interrupt(tmp_path):
-    env = _lift(tmp_path, "dma_env_c::dma_xfer_seq_a", "bench_b_isr_test")
+    env = _lift(tmp_path, "dma_env_c::dma_xfer_seq_a",
+                "--test-before", "start_isr()", "--test-after", "stop_isr()")
     with open(tmp_path / "dma_env_c_lift.pss", "a") as f:
         f.write(INTERRUPT)
 
