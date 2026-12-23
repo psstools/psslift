@@ -312,3 +312,124 @@ def test_parallel_runs_keep_their_own_values(tmp_path):
             enumerate(("READ",) * 3 + ("WIDE",) * 3, 1)]
     assert sorted(runs) == sorted(want * 3)
     assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+
+
+# Two actions on one sequencer overlap; UVM alone orders their items. A burst
+# takes 40 ns, so bursts that took turns would not start before one ends. With
+# lock() or grab() its items come one after another, whatever else runs.
+BURST_SEQ = """
+  class burst_seq extends read_seq;
+    rand bit [1:0] mode;
+    `uvm_object_utils(burst_seq)
+    constraint c_mode { mode < 3; }
+    function new(string name = "burst_seq"); super.new(name); endfunction
+    virtual task body();
+      `uvm_info("BURST", $sformatf("start %0d", addr), UVM_LOW)
+      if (mode == 1) lock();
+      if (mode == 2) grab();
+      repeat (4) begin
+        #10ns;
+        super.body();
+      end
+      if (mode == 1) unlock();
+      if (mode == 2) ungrab();
+      `uvm_info("BURST", $sformatf("end %0d", addr), UVM_LOW)
+    endtask
+  endclass
+
+  class bench_a_env extends uvm_env;"""
+OVERLAP = """
+extend component bench_a_env_c {
+    action plain_a {
+        activity {
+            parallel {
+                do bus_agent_c::burst_seq_a with { comp == this.comp.agent; addr == 1; mode == 0; };
+                do bus_agent_c::burst_seq_a with { comp == this.comp.agent; addr == 2; mode == 0; };
+            }
+        }
+    }
+    action locked_a {
+        activity {
+            parallel {
+                do bus_agent_c::burst_seq_a with { comp == this.comp.agent; addr == 1; mode == 0; };
+                do bus_agent_c::burst_seq_a with { comp == this.comp.agent; addr == 2; mode == 1; };
+                do bus_agent_c::burst_seq_a with { comp == this.comp.agent; addr == 3; mode == 2; };
+            }
+        }
+    }
+    action one_a {
+        activity {
+            do bus_agent_c::burst_seq_a with { comp == this.comp.agent; addr == 1; mode == 0; };
+        }
+    }
+    action two_a {
+        activity {
+            do bus_agent_c::burst_seq_a with { comp == this.comp.agent; addr == 2; mode == 0; };
+        }
+    }
+}
+"""
+# Two host sequences on one model, started at the same time.
+TWO_HOSTS = """
+class two_hosts_test extends bench_a_tb::bench_a_base_test;
+  `uvm_component_utils(two_hosts_test)
+  function new(string name, uvm_component parent);
+    super.new(name, parent);
+  endfunction
+  task run_phase(uvm_phase phase);
+    bench_a_env_c_lift_host_seq a, b;
+    phase.raise_objection(this);
+    a = bench_a_env_c_lift_host_seq::type_id::create("a");
+    b = bench_a_env_c_lift_host_seq::type_id::create("b");
+    a.action = "bench_a_env_c::one_a";
+    b.action = "bench_a_env_c::two_a";
+    a.new_model();
+    b.pss = a.pss;
+    fork
+      a.start(null);
+      b.start(null);
+    join
+    if (!a.passed() || !b.passed())
+      `uvm_error("PSSLIFT", "a host sequence failed")
+    phase.drop_objection(this);
+  endtask
+endclass
+"""
+
+
+def _bursts(log):
+    """The (marks, items) of a log: the starts and ends of the bursts, and
+    the address of each item, in order."""
+    assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+    return (re.findall(r"\[BURST\] (start|end) (\d)", log),
+            "".join(re.findall(r"\[BUS_ITEM\].* addr='h(\d) ", log)))
+
+
+def test_actions_on_one_sequencer_overlap(tmp_path):
+    text = (BENCH / "bench_a_tb.sv").read_text()
+    old = "\n  class bench_a_env extends uvm_env;"
+    assert text.count(old) == 1
+    tb = tmp_path / "bench_a_tb.sv"
+    tb.write_text(text.replace(old, BURST_SEQ))
+    env = _lift(tmp_path, "bus_agent_c::read_seq_a", tb)
+    with open(tmp_path / "bench_a_env_c_lift.pss", "a") as f:
+        f.write(OVERLAP)
+    with open(tmp_path / "bench_a_env_c_lift_test.svh", "a") as f:
+        f.write(TWO_HOSTS)
+
+    marks, items = _bursts(_run(tmp_path, env, export="bench_a_env_c::plain_a"))
+    assert [m for m, _ in marks] == ["start"] * 2 + ["end"] * 2
+    assert sorted(items) == list("11112222")
+    assert "1111" not in items and "2222" not in items, items
+
+    marks, items = _bursts(_run(tmp_path, env, export="bench_a_env_c::locked_a"))
+    assert [m for m, _ in marks] == ["start"] * 3 + ["end"] * 3
+    assert sorted(items) == list("111122223333")
+    assert "2222" in items and "3333" in items, items
+
+    # From SystemVerilog, whether the two overlap is the PSS engine's choice
+    # (docs/plan/pss-uvm-pkg-plan.md §7); both must complete.
+    marks, items = _bursts(_run(tmp_path, env, test="two_hosts_test"))
+    assert sorted(marks) == [("end", "1"), ("end", "2"),
+                             ("start", "1"), ("start", "2")]
+    assert sorted(items) == list("11112222")
