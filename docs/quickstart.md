@@ -89,7 +89,6 @@ body starts the sequence through the glue:
         rand bit[10] waddr;
         rand bit[32] wdata;
         rand bit[4]  wbe;
-        lock seqr_r seqr;
         constraint c_waddr { waddr[1:0] == 0; }
         constraint c_wbe { wbe != 0; }
         exec body {

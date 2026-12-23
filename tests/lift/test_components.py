@@ -1,4 +1,6 @@
 """psslift.lift.components: the env tree as PSS components (plan P2.4)."""
+import re
+
 import pytest
 
 from psslift import frontend
@@ -161,9 +163,8 @@ def test_a_component_created_under_a_condition_is_looked_for(tmp_path):
 
 def test_no_sequencer_resource(lifted):
     """UVM arbitration schedules a sequencer, not PSS (plan §0.1)."""
-    for k in lifted[0].components:
-        assert (k.resources, k.pools) == ((), ())
-        assert all(a.claims == () for a in k.actions)
+    text = write(components.pss_file(*lifted))
+    assert not re.search(r"^\s*(resource|pool|bind|lock|share)\b", text, re.M)
 
 
 def test_chain_placed_with_its_sequencer(lifted):

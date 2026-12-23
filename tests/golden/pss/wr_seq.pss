@@ -6,14 +6,8 @@ import target function void psslift_wr_seq(chandle component_h, bit[8] len, bit[
 import target function bit[32] psslift_wr_seq_get_status();
 
 component wb_agent_c : uvm_component_c {
-    resource seqr_r {}
-    pool [1] seqr_r seqr_p;
-    bind seqr_p *;
-
     // abstract base: never started itself
-    abstract action base_seq_a {
-        lock seqr_r seqr;
-    }
+    abstract action base_seq_a {}
 
     action wr_seq_a : base_seq_a {
         rand bit[8]  len;

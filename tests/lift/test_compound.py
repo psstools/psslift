@@ -53,7 +53,7 @@ def _traversals(a):
 def test_compound_in_root_without_exec(bench):
     _, _, c = bench
     a = _action(c, "bench_a_env_c", "vseq_mix_a")
-    assert a.activity and not a.claims and not a.execs and not a.abstract
+    assert a.activity and not a.execs and not a.abstract
     assert {f.name for f in a.fields} == {"n", "both"}
 
 

@@ -1,9 +1,9 @@
 """psslift.lift.pss_writer: print a ``PssFile`` as PSS text, deterministically.
 
 The same IR always gives the same bytes: declarations whose order PSS does
-not care about (enums, structs, imports, components, resources, pools,
-actions) are sorted by name; fields, parameters, constraint items and
-statements keep the IR's order. Four-space indent, ``\\n`` line ends, one
+not care about (enums, structs, imports, components, actions) are sorted by
+name; fields, parameters, constraint items and statements keep the IR's
+order. Four-space indent, ``\\n`` line ends, one
 trailing newline. Expressions get parentheses only where precedence needs
 them.
 """
@@ -122,18 +122,7 @@ def _import(i: ir.Import) -> str:
 
 def _component(c: ir.Component) -> List[str]:
     body: List[str] = []
-    head: List[str] = []
-    for r in _by_name(c.resources):
-        if r.fields:
-            head += [f"resource {r.name} {{", *_indent(_fields(r.fields)), "}"]
-        else:
-            head.append(f"resource {r.name} {{}}")
-    for p in _by_name(c.pools):
-        size = "" if p.size is None else f"[{p.size}] "
-        head.append(f"pool {size}{p.type} {p.name};")
-        if p.bind_all:
-            head.append(f"bind {p.name} *;")
-    head += _fields(c.fields)
+    head = _fields(c.fields)
     groups = [head] if head else []
     for e in c.execs:
         groups.append([f"exec {e.kind} {{",
@@ -154,8 +143,6 @@ def _action(a: ir.Action) -> List[str]:
     abstract = "abstract " if a.abstract else ""
     ext = f" : {a.extends}" if a.extends else ""
     body = _fields(a.fields)
-    for k in a.claims:
-        body.append(f"{'share' if k.shared else 'lock'} {k.resource} {k.name};")
     for cb in _foreach_first(a.constraints):
         body += _constraint_block(cb)
     for e in a.execs:

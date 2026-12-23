@@ -149,8 +149,6 @@ def wr_seq():
         ),
         components=(ir.Component(
             "wb_agent_c",
-            resources=(ir.Resource("seqr_r"),),
-            pools=(ir.Pool("seqr_r", "seqr_p", size=1),),
             extends="uvm_component_c",
             actions=(
                 ir.Action(
@@ -169,8 +167,7 @@ def wr_seq():
                     )),),
                 ),
                 ir.Action("base_seq_a", abstract=True,
-                          comment="abstract base: never started itself",
-                          claims=(ir.Lock("seqr_r", "seqr"),)),
+                          comment="abstract base: never started itself"),
             ),
         ),),
     )

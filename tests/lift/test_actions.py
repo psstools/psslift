@@ -39,7 +39,6 @@ def test_leaf_action_and_import():
         rf("len"), rf("addr", ir.Bit(32))))])
     a = by_name(lift)["wr_seq_a"]
     assert [(f.name, f.rand) for f in a.fields] == [("len", True), ("addr", True)]
-    assert a.claims == ()            # UVM arbitration schedules, not PSS
     assert not a.abstract and a.extends is None
     imp, = lift.imports
     assert imp.name == "psslift_wr_seq" and not imp.static
@@ -90,8 +89,8 @@ def test_inheritance_mirrors_sv():
                             ConstraintBlock("k", "p::leaf", None)))
     acts = by_name(actions.lift_actions([leaf, base]))
     b, l = acts["base_a"], acts["leaf_a"]
-    assert b.abstract and b.execs == () and b.claims == ()
-    assert l.extends == "base_a" and l.claims == ()
+    assert b.abstract and b.execs == ()
+    assert l.extends == "base_a"
     assert [f.name for f in l.fields] == ["b"]
     assert [c.name for c in l.constraints] == ["k"]   # override, not copy
     call, = l.execs[0].stmts

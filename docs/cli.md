@@ -45,6 +45,7 @@ psslift uvm -f bench.f --uvm packages/uvm/src --env bench_a_env --out lifted
 | `--sim SIM` | the dv-flow simulator `flow.yaml` uses (default `vlt`, Verilator) |
 | `--engine {c,py}` | the PSS engine in the simulation: `c` (default), pssc's C engine over DPI-C, with no Python in the simulator, or `py`, pssc's Python VM over pyhdl-if ([limits](#the-python-engine)) |
 | `--pss-uvm DIR` | the [pss-uvm-pkg](https://github.com/psstools/pss-uvm-pkg) source tree `flow.yaml` compiles (default: `$PSS_UVM`, else `packages/pss-uvm-pkg` in the current directory or one above it, else in psslift's own checkout) |
+| `--activities` | lift a sequence that only starts other sequences to a PSS activity of their actions, instead of one action that runs its body in SV ([virtual sequences](rules.md#virtual-sequences)); `activities = true` in `psslift.toml` does the same |
 | `--strict` | exit 1 when the report has a `constraint` or `body` row to answer |
 | `--env CLASS` | the env (or test) whose component tree becomes the PSS root, `<env>_c`; each action goes in the component of the agent it runs on, and every output is named after the root |
 | `--root-inst PATH` | the UVM instance path of `--env` (default `uvm_test_top.env`) |

@@ -11,8 +11,8 @@ Every lift writes three files beside its outputs:
 
 ## What refusals look like
 
-The dpram example, `examples/dpram`, lifts with no rows at
-all. Bench A, the test bench in `tests/fixtures/bench_a`, is built to have
+The dpram example, `examples/dpram`, lifts with no errors or
+warnings. Bench A, the test bench in `tests/fixtures/bench_a`, is built to have
 parts that do not lift, and the examples on this page come from it:
 
 ```bash
@@ -25,7 +25,7 @@ psslift uvm $B/bench_a.sv $B/bench_a_tb.sv \
 ```
 
 ```text
-psslift uvm: 5 actions, 17 errors, 10 warnings; see out/lift-report.md
+psslift uvm: 7 actions, 17 errors, 10 warnings; see out/lift-report.md
 ```
 
 Each error and warning is a row below, with its source line. Errors in the
@@ -39,8 +39,9 @@ The header states what psslift cannot see in the source: which factory
 override is in force at run time, and the values a test puts in
 `config_db` (design §6.1).
 
-**Classes.** One entry per sequence class: its body kind (`leaf`,
-`compositional`, `reactive`, `abstract`), its status and its action:
+**Classes.** One entry per sequence class: its body kind (`leaf`, one action
+that runs the body in SV; `compositional`, an activity, only with
+`--activities`; `reactive`; `abstract`), its status and its action:
 
 | status | means |
 |---|---|
@@ -56,29 +57,39 @@ Each class lists the constraint blocks it declares, each `lifted`,
 **Rows.** One per thing psslift could not read, lift or pass, with its SV
 location (relative to the bench root; for code from a macro, where the
 macro was invoked), a category, a severity, a one-line reason naming the
-rule, and, where a `psslift.toml` line answers it, that line as `fix`:
+rule, and, where a `psslift.toml` line answers it, that line as `fix`. The
+severity is `error` (not lifted), `warning` (lifted, with a difference to know
+about) or `info` (lifted as intended; nothing to fix):
 
 | category | for example | fix |
 |---|---|---|
 | `elaboration` | a missing file or a slang error; with `--env`, a child created only under a condition (lifted as always present), in a loop, or under a name psslift cannot read | |
 | `type` | a dynamic-array field (refused); a 4-state field, a field wider than 64 bits, a `rand_mode(0)` field a derived action inherits as rand (warnings) | |
 | `constraint` | a constraint item kept residual: SV `randomize` still enforces it, the PSS model does not see it | `residual` |
-| `body` | a reactive sequence left in the bench (`skip`); a sequence that starts sequences but also does something outside the [activities table](rules.md#virtual-sequences), such as a `#10`, lifted as a leaf (a warning: split the sequence to lift its starts) | `skip` |
+| `body` | a reactive sequence left in the bench (`skip`); a sequence that starts other sequences, lifted as one action (`info`); with `--activities`, one that also does something outside the [activities table](rules.md#as-activities), such as a `#10`, so it stays one action (a warning: split the sequence to lift its starts) | `skip` |
 | `sequencer` | with `--env`, a sequence with no `p_sequencer`, `start()` call or sequencer of its item type in the tree; a chain whose sequences run on sequencers of more than one component (placed in the root) | `sequencer` |
 | `override` | with `--env`, a factory override that changes a component's kind, or a sequence's rand fields (lifted actions keep the original's), or whose types are not read from the text | |
 | `reg` | register models (later) | |
 
-Bench A's `vseq_fallback` waits between two starts, so it gets this row:
+Bench A's `vseq_fallback` starts other sequences, so it gets this row:
+
+```
+tests/fixtures/bench_a/bench_a_tb.sv:106:9  info  body  bench_a_tb::vseq_fallback
+§6.6: starts other sequences: lifted as one action. PSS does not know what else its body uses (such as DMA channels), so running it in parallel with other actions may conflict
+```
+
+Before you run such an action in parallel with others in a PSS scenario, check
+what its body uses. With `--activities`, `vseq_fallback` also gets a warning,
+because it waits between its two starts:
 
 ```
 tests/fixtures/bench_a/bench_a_tb.sv:113:7  warning  body  bench_a_tb::vseq_fallback
 §6.6: a delay (Delay) among sequence starts: lifted as a leaf; split the sequence to lift its starts as an activity
 ```
 
-A class is `compositional` when its body lifted as an activity; its
-action is a compound one, run with `--export` by either name:
-`bench_a_env_c::vseq_mix_a`, or the SV class `bench_a_tb::vseq_mix`, which
-psslift maps to its component and action.
+`--export` takes an action by either name: `bench_a_env_c::vseq_mix_a`, or
+the SV class `bench_a_tb::vseq_mix`, which psslift maps to its component and
+action.
 
 `psslift uvm --strict` exits non-zero when a `constraint` or `body` row
 is an error or has a `fix`; a warning with nothing to act on (a dropped
@@ -94,6 +105,8 @@ Classes are named as the report names them (`pkg::name`):
 skip = ["bench_a::responder_seq"]
 # sequences to lift as leaf actions although their body looks reactive
 force-lift = ["bench_a::poll_seq"]
+# lift sequences that only start others to PSS activities (default: false)
+activities = true
 
 [residual]   # constraint blocks to keep whole in SV, not lifted
 "bench_a::types_seq" = ["c_resid"]

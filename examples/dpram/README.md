@@ -74,9 +74,13 @@ This runs `psslift uvm -f dpram.f` and writes its output to
 `rundir/dpram.lift/`: the PSS model `dpram_env_c_lift.pss`, the SV glue,
 a `flow.yaml` that builds and runs the lifted model, and `lift-report.md`.
 The report lists 6 sequence classes, all lifted, with 0 errors and 0
-warnings: no row needs an answer in a `psslift.toml`. Each class becomes an
-action: `write_seq` becomes `dpram_agent_c::write_seq_a`, `vseq_fill_check`
-becomes `dpram_env_c::vseq_fill_check_a`.
+warnings: no row needs an answer in a `psslift.toml`. Its two `info` rows say
+that the virtual sequences start other sequences, which PSS does not see.
+Each class becomes one action, whose body runs in SV: `write_seq` becomes
+`dpram_agent_c::write_seq_a`, `vseq_fill_check` becomes
+`dpram_env_c::vseq_fill_check_a`. To lift the virtual sequences to PSS
+activities instead, see
+[virtual sequences](../../docs/rules.md#as-activities).
 
 `dfm` does not rerun `lift` when only psslift changes. After updating
 psslift, run `rm -rf rundir/dpram.lift` first.

@@ -334,14 +334,6 @@ class Import:
     platform: str = "target"
 
 
-@dataclass(frozen=True)
-class Lock:
-    """``lock <resource> <name>;`` (``share`` when ``shared``)."""
-    resource: str
-    name: str
-    shared: bool = False
-
-
 # --- Activities (design §6.6) ---------------------------------------------
 # A compound action's body. Each tuple of activity statements runs in order;
 # the writer wraps a multi-statement branch of parallel/select/match in
@@ -423,7 +415,6 @@ class Action:
     extends: Optional[str] = None
     abstract: bool = False
     fields: Tuple[Field, ...] = ()
-    claims: Tuple[Lock, ...] = ()
     constraints: Tuple[ConstraintBlock, ...] = ()
     execs: Tuple[Exec, ...] = ()
     comment: Optional[str] = None
@@ -431,27 +422,9 @@ class Action:
 
 
 @dataclass(frozen=True)
-class Resource:
-    """``resource name { fields }``."""
-    name: str
-    fields: Tuple[Field, ...] = ()
-
-
-@dataclass(frozen=True)
-class Pool:
-    """``pool [size] type name;`` with ``bind name *;`` when ``bind_all``."""
-    type: str
-    name: str
-    size: Optional[int] = None
-    bind_all: bool = True
-
-
-@dataclass(frozen=True)
 class Component:
     """``component name[ : extends] { ... }``."""
     name: str
-    resources: Tuple[Resource, ...] = ()
-    pools: Tuple[Pool, ...] = ()
     fields: Tuple[Field, ...] = ()
     imports: Tuple[Import, ...] = ()
     actions: Tuple[Action, ...] = ()

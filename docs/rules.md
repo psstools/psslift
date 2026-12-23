@@ -235,10 +235,13 @@ Residual items, one per reason:
 
 ## Actions
 
-- **One action per leaf sequence.** A sequence whose body starts items on its
-  sequencer becomes an action named after the class with `_a` appended
-  (`write_seq` gives `write_seq_a`). Reactive sequences (ones that answer
-  requests forever) get none and stay in the bench.
+- **One action per sequence.** A sequence becomes an action named after the
+  class with `_a` appended (`write_seq` gives `write_seq_a`). PSS chooses its
+  rand fields, and its `body()` runs in SV, whatever it does: drive items,
+  start other sequences, access registers, wait. Reactive sequences (ones
+  that answer requests forever) get none and stay in the bench. A sequence
+  that only starts others can become a PSS activity instead, as
+  [an option](#virtual-sequences).
 - **Inheritance mirrors SV.** Each user base class of a lifted sequence gets
   an action too, and the derived action extends it. A base that is never
   started itself is `abstract`. An action declares only the fields and
@@ -248,8 +251,10 @@ Residual items, one per reason:
   `rand_mode(0)` turns off, is not in the action; the constraints that use
   it are already residual. A field the derived class turns off but a lifted
   base declares stays in the base action.
-- **The sequencer is a resource.** The first action of each chain locks the
-  agent's sequencer, so two sequences never run on it at once.
+- **UVM schedules the sequencer.** An action does not lock its sequencer, so
+  PSS may run two actions on one sequencer in parallel. Their items are then
+  ordered as for any two sequences: by the sequencer's arbitration, sequence
+  priorities, and `lock()` or `grab()`.
 - **Starting the sequence.** A concrete action calls
   `psslift_<class>(comp.component_h, ...)` with its lifted rand fields in declaration
   order, inherited ones first. The SV side creates the sequence, randomizes
@@ -275,14 +280,12 @@ Residual items, one per reason:
     abstract action bus_base_seq_a {
         rand bit[32] base_addr;
         rand bit[32] count;
-        lock seqr_r seqr;
         constraint c_count { count in [1..8]; }
     }
 
     action read_seq_a {
         rand bit[32] addr;
         bit[32]      rdata;
-        lock seqr_r seqr;
         exec body {
             psslift_read_seq(comp.component_h, addr);
             rdata = psslift_read_seq_get_rdata();
@@ -341,11 +344,10 @@ Without `--env`, every action goes into one component (`--comp`).
   UVM component class that is an agent, holds a sequencer, or has children
   that do. Drivers, monitors and scoreboards are left out. The root is the
   `--env` class, `<env>_c`; each child is a field named after its member.
-- **One resource per sequencer.** A class holding one sequencer gets
-  `resource seqr_r` and a pool of one, `seqr_p`; a class holding several
-  gets `<member>_r` and `<member>_p` per sequencer member. The first action
-  of each chain locks it, so two sequences never run on one sequencer at
-  once.
+- **No sequencer resources.** psslift writes no PSS resource, pool or lock
+  for a sequencer; [UVM schedules it](#actions). If a scenario must not run
+  two actions at once, for example two transfers on one DMA channel, add a
+  resource for that in your own PSS.
 - **UVM components.** Every component extends pss-uvm-pkg's
   `uvm_component_c`, whose `component_h` is the handle of the UVM component
   named by `fullname`. The root's `exec init_down` sets the `fullname` of every
@@ -359,10 +361,9 @@ Without `--env`, every action goes into one component (`--comp`).
   calls in the bench, the sequencer of the item type, or `psslift.toml`.
 - **Root fallback.** A chain that is unbound, bound to a sequencer outside
   the tree, or bound to sequencers of more than one component goes into the
-  root, which then gets `seqr_r` too. Each such chain has a `sequencer` row
-  in the [report](report.md). Only these root-placed classes use a
-  `[sequencer]` entry of `psslift.toml` for their path; the others find
-  their sequencer under their component.
+  root. Each such chain has a `sequencer` row in the [report](report.md).
+  Only these root-placed classes use a `[sequencer]` entry of `psslift.toml`
+  for their path; the others find their sequencer under their component.
 - **Conditional children.** A child created only under a condition
   (`if (cfg.has_agent)`) is lifted as always present, with a
   `// created if <cond>` comment and an `elaboration` warning. Its `fullname`
@@ -370,15 +371,12 @@ Without `--env`, every action goes into one component (`--comp`).
   left the child out; [only an action that runs on it
   fails](glue.md#one-task-per-lifted-sequence).
 
-Bench A's env holds the virtual sequencer `vseqr` itself, so its component
-gets a `seqr_r` pool as well as its two agents:
+Bench A's env holds two agents of one class, so its component has two
+instances of `bus_agent_c`:
 
 ```pss
 # tests/golden/pss/bench_a_env.pss
 component bench_a_env_c : uvm_component_c {
-    resource seqr_r {}
-    pool [1] seqr_r seqr_p;
-    bind seqr_p *;
     bus_agent_c agent;
     bus_agent_c agent2;
 
@@ -391,9 +389,7 @@ component bench_a_env_c : uvm_component_c {
 ```pss
 # tests/golden/pss/bench_a_env.pss
 component bus_agent_c : uvm_component_c {
-    resource seqr_r {}
-    pool [1] seqr_r seqr_p;
-    bind seqr_p *;
+    action burst_write_seq_a : write_seq_a {
 ```
 
 To run an action on one agent instance only, constrain its `comp` from an
@@ -413,12 +409,40 @@ extend component bench_a_env_c {
 
 ## Virtual sequences
 
-A sequence whose body only starts other lifted sequences, under control
-statements PSS has, becomes a compound action: no `exec body`, no glue
-task, and its body is an `activity`. Translation is whole-body or none: the
-first statement outside the table below is reported (a `body` row, see the
-[report](report.md)) and the sequence is lifted as a leaf instead, which
-runs its SV `body()` as before.
+A virtual sequence lifts like any other: one action with its rand fields and
+constraints, whose `body()` runs in SV and starts the other sequences there.
+Bench A's `vseq_mix` runs on the virtual sequencer `vseqr`, so its action is
+in the env component:
+
+```pss
+# tests/golden/pss/bench_a_env.pss
+    action vseq_mix_a {
+        rand bit[32] n;
+        rand bit     both;
+        constraint c_n { n in [1..3]; }
+        exec body {
+            psslift_vseq_mix(comp.component_h, n, both);
+        }
+    }
+```
+
+To run it, export it by its SV name, `--export bench_a_tb::vseq_mix`; psslift
+turns that into `bench_a_env_c::vseq_mix_a`.
+
+PSS does not know what such a body uses, for example which DMA channels.
+Running the action in parallel with others may conflict, and the
+[report](report.md) has an `info` row that says so for each sequence that
+starts others.
+
+### As activities
+
+With `--activities`, or `activities = true` in `psslift.toml`, a sequence
+whose body only starts other lifted sequences, under control statements PSS
+has, becomes a compound action: no `exec body`, no glue task, and its body is
+an `activity`. PSS then chooses the fields of every sequence it starts.
+Translation is whole-body or none: the first statement outside the table below
+is reported (a `body` warning) and the sequence keeps the default form, one
+action that runs its SV `body()`.
 
 | SV in `body()` | PSS activity | when |
 |---|---|---|
@@ -436,10 +460,11 @@ runs its SV `body()` as before.
 | `#delay`, `wait`, `@event`, `raise_objection`, a task call, `config_db`, anything else | refused | |
 | `forever` | the sequence is reactive, never an action | |
 
-A body that starts no sequence is a leaf as before.
+A body that starts no sequence has the default form, with or without the
+option.
 
-Bench A's `vseq_mix` runs on the virtual sequencer `vseqr`, whose handles
-`seqr1` and `seqr2` the env sets to `agent.seqr` and `agent2.seqr`:
+In `vseq_mix`, the env sets the virtual sequencer's handles `seqr1` and
+`seqr2` to `agent.seqr` and `agent2.seqr`:
 
 ```systemverilog
 # tests/fixtures/bench_a/bench_a_tb.sv
@@ -461,11 +486,10 @@ Bench A's `vseq_mix` runs on the virtual sequencer `vseqr`, whose handles
     endtask
 ```
 
-It becomes an action of the env component, its starts steered to the two
-agents:
+With the option on, its starts are steered to the two agents:
 
 ```pss
-# tests/golden/pss/bench_a_env.pss
+# tests/golden/pss/bench_a_env_activities.pss
     action vseq_mix_a {
         rand bit[32] n;
         rand bit     both;
@@ -491,14 +515,11 @@ agents:
     }
 ```
 
-To run it, export it by its SV name, `--export bench_a_tb::vseq_mix`; psslift
-turns that into `bench_a_env_c::vseq_mix_a`.
-
 ### Split the sequence
 
 `vseq_fallback` waits between its two starts, and `#10` is not in the
-table, so the whole sequence is lifted as a leaf and PSS sees none of its
-starts:
+table, so even with `--activities` it stays one action and PSS sees none of
+its starts:
 
 ```systemverilog
 # tests/fixtures/bench_a/bench_a_tb.sv

@@ -72,7 +72,7 @@ These win over anything below that says otherwise.
 | Q0 | Baseline test results; static lift of bench-up; gap table (§5) | done |
 | Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | done |
 | Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | done |
-| Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | todo |
+| Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | code and docs done; the parallel test is left |
 | Q3 | Fixture bench B; bench-up sequence idioms | todo |
 | Q4 | Register model to PSS register groups (was P4) | deferred (owner, §0.1) |
 | Q5 | Register-level bodies to `exec body` (was P5) | deferred (owner, §0.1) |

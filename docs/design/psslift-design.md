@@ -43,10 +43,9 @@ A team with a UVM bench has hundreds of sequences and no PSS. Today they adopt
 PSS by writing, for each sequence, a PSS action with mirrored rand fields, a
 copy of its constraints, an `import target function`, and an SV body that
 creates the sequence, assigns the fields and starts it. psslift derives all
-four from the bench. The user gets a PSS action library, a component tree with
-a resource per sequencer, activities for the virtual sequences that are
-compositional, and PSS register groups from the `uvm_reg` model, in an
-afternoon rather than a quarter. Where a bench keeps its stimulus in tests
+four from the bench. The user gets a PSS action library, a component tree,
+optional activities for the virtual sequences that are compositional, and
+(deferred) PSS register groups from the `uvm_reg` model, in an afternoon rather than a quarter. Where a bench keeps its stimulus in tests
 and component phases rather than sequences, which internal benches often
 do, the test's skeleton lifts to an activity and its inline code shifts
 verbatim into imports (§6.9), so nothing has to be rewritten before PSS
@@ -292,14 +291,9 @@ For `class wr_seq extends uvm_sequence #(wb_item)` with `rand bit[7:0] len`,
 import target function void psslift_wr_seq(chandle component_h, bit[8] len, bit[32] addr);
 
 component wb_agent_c : uvm_component_c {   // pss-uvm-pkg; the env sets fullname (§6.5)
-    resource seqr_r {}
-    pool [1] seqr_r seqr_p;
-    bind seqr_p *;
-
     action wr_seq_a {
         rand bit[8]  len;
         rand bit[32] addr;
-        lock seqr_r seqr;
         constraint c_len { len in [1..16]; }
         exec body {
             psslift_wr_seq(comp.component_h, len, addr);
@@ -310,6 +304,16 @@ component wb_agent_c : uvm_component_c {   // pss-uvm-pkg; the env sets fullname
 
 Rules:
 
+- **Every sequence lifts at its boundary to one leaf action**, virtual or not:
+  PSS sees its rand variables and constraints, and its body runs in SV. A body
+  with register accesses, clock waits or event waits is the normal result, not
+  a refusal or a warning. A sequence that starts others gets an `info` row:
+  PSS does not know what else its body uses, so running it in parallel with
+  other actions may conflict. (Owner, 2026-12-23.)
+- **UVM schedules the sequencer** (owner, 2026-12-23): no resource, pool or
+  lock for it, in activities either, and no option to add them. Parallel
+  actions on one agent are legal PSS; arbitration, lock/grab and priorities
+  decide the order. Pools a user writes by hand are not affected.
 - One action per concrete, non-abstract, non-reactive sequence class, in the
   component of the agent whose sequencer type matches its `p_sequencer`
   (§6.5 for binding). Name: the class name with `_a` appended (`wr_seq`
@@ -364,9 +368,8 @@ component wb_env_c : uvm_component_c {
   that as the env given to `set_root()`. A child created under a condition gets
   its `fullname` through `psslift_optional_s`, `""` when it is not there, so
   the model is created without it.
-- A component with several sequencers gets a resource per sequencer
-  (`seqr_r` named after the member, `<member>_r`), and a sequence binds to
-  the one whose item type matches its own.
+- In a component with several sequencers, a sequence binds to the one whose
+  item type matches its own.
 - **Sequencer binding** of a sequence, in order: declared `p_sequencer` type;
   else the `start(seqr)` sites of the sequence across the bench (if all name
   members of one agent class); else `psslift.toml`; else the sequence is
@@ -382,7 +385,12 @@ The pssvm executor mechanism (a request carries its executor id, mapped with
 `exec_path`) is another way to route an import to its instance. The handle is
 used because pss-uvm-pkg provides it and it works today with `sv-api`.
 
-### 6.6 Compositional sequences become activities
+### 6.6 Compositional sequences become activities (opt-in)
+
+Off by default (owner, 2026-12-23): `--activities` or `activities = true` in
+`psslift.toml` turns it on. Without it a compositional sequence is one leaf
+action (§6.4). It is kept working and tested, but not extended; run-time forks
+are not recognized.
 
 Input: the sequence's `UvmActivity` tree (`model/uvm.py`, node kinds
 `ACT_*`). For a sequence, translation is whole-body or none by default: the
@@ -415,6 +423,9 @@ import; the body is the activity.
 
 ### 6.7 The register model
 
+Deferred by the owner (2026-12-23), as is §6.8: register sequences lift as
+leaf actions (§6.4).
+
 `uvm_reg_block` subclasses are built procedurally in `build()`:
 `create`, `configure(parent, size, lsb, access, volatile, reset, ...)`,
 `add_hdl_path_slice`, `default_map = create_map(...)`, `add_reg(reg, offset)`,
@@ -442,6 +453,8 @@ supplies (`+psslift.base.<block>=`), since the UVM map's base address is
 usually set in the env.
 
 ### 6.8 Register sequences become exec blocks (P5)
+
+Deferred by the owner (2026-12-23), with §6.7.
 
 A `uvm_reg_sequence` body (or any body) consisting of `reg.write(status,
 value)`, `reg.read(status, value)`, `field.set`/`get`/`update`, `mirror`,
