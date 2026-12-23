@@ -143,6 +143,12 @@ _UNPASSED = {_WIDE: "wider than 64 bits", _HIDDEN: "protected or local",
 #: The task variable with the component a virtual sequence's handle is set to.
 _OWNER = "psslift_comp"
 
+#: The task variable of an object the sequence holds is this and the handle's
+#: name. Verilator 5.055 stops with an internal error ("Extended class is
+#: unresolved") on ``seq.h.randomize() with`` when the class of ``seq`` extends
+#: a class of another package.
+_OBJ = "psslift_obj_"
+
 
 def _stash(cls: str) -> str:
     """The member with the values sent ahead of *cls*, by id."""
@@ -222,6 +228,7 @@ def _start_task(s: SeqClass, seqr: str, args,
            f"  uvm_component {_OWNER};" if env else f"  {seqr} seqr;",
            f"  {cls} seq;",
            "  uvm_sequence_base seq_base;  // a field named start hides seq.start"]
+    out += [f"  {h.obj.cls} {_OBJ}{h.name};" for h in objects(s)]
     if args.chunks:
         out.append(f"  {_stash(cls)}_t {_SENT};")
     if has_outs:
@@ -254,8 +261,9 @@ def _start_task(s: SeqClass, seqr: str, args,
     for h in held:
         mine = [((n, t, _inside(e)), v) for (n, t, e), v in pinned
                 if _root(e) == h.name]
-        out.append(f"  seq.{h.name} = {h.obj.cls}::type_id::create(\"{h.name}\");")
-        out += _randomize(h.obj, f"seq.{h.name}", mine,
+        out += [f"  {_OBJ}{h.name} = {h.obj.cls}::type_id::create(\"{h.name}\");",
+                f"  seq.{h.name} = {_OBJ}{h.name};"]
+        out += _randomize(h.obj, f"{_OBJ}{h.name}", mine,
                           unpassed.get(h.obj.cls, ()))
     names = {h.name for h in held}
     out += _randomize(s, "seq", [p for p in pinned

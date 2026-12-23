@@ -137,9 +137,12 @@ def test_struct_has_fields_settings_and_constraints(seqs):
 
 def test_glue_creates_sets_and_randomizes_in_order(seqs):
     task = _task(_lifted(seqs)[1], "s")
-    order = ['seq.d = p::desc::type_id::create("d");', "seq.d.most = d_most;",
-             "void'($cast(seq.d.mode, int'(d_mode)));",
-             "seq.d.randomize() with {", "seq.randomize() with {",
+    # A handle of its own: Verilator fails on `seq.d.randomize() with`.
+    order = ["p::desc psslift_obj_d;",
+             'psslift_obj_d = p::desc::type_id::create("d");',
+             "seq.d = psslift_obj_d;", "psslift_obj_d.most = d_most;",
+             "void'($cast(psslift_obj_d.mode, int'(d_mode)));",
+             "psslift_obj_d.randomize() with {", "seq.randomize() with {",
              "seq_base.start("]
     at = [task.index(x) for x in order]
     assert at == sorted(at)
@@ -153,7 +156,7 @@ def test_inherited_handle(seqs):
     der = _action(pss, "der")
     assert "action der_a : s_a" in der
     assert "desc_s" not in der and "d.len" in der
-    assert 'seq.d = p::desc::type_id::create("d");' in _task(glue, "der")
+    assert "seq.d = psslift_obj_d;" in _task(glue, "der")
 
 
 def test_handles_the_glue_does_not_fill(seqs):
@@ -176,7 +179,7 @@ def test_more_values_than_one_import_carries(seqs):
         assert len(re.findall(rf"\bv\.f{i}\b", act)) == 1
     task = _task(glue, "w")
     assert len(re.findall(r"^\s+f\d+ == ", task, re.M)) == 20
-    assert re.search(r"seq\.v\.k = (\w+\.)?v_k;", task)
+    assert re.search(r"psslift_obj_v\.k = (\w+\.)?v_k;", task)
     for proto in re.findall(r"import target function .*psslift_w\w*\((.*)\);",
                             pss):
         assert len(proto.split(",")) <= 16
@@ -227,7 +230,7 @@ def test_same_class_name_in_two_packages(seqs):
     two = _action(pss, "two")
     assert re.search(r"rand desc_s +d;", two)
     assert re.search(r"rand q_desc_s +e;", two)
-    assert 'seq.e = q::desc::type_id::create("e");' in _task(glue, "two")
+    assert 'psslift_obj_e = q::desc::type_id::create("e");' in _task(glue, "two")
 
 
 ACTIVITY = """\

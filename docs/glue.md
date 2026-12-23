@@ -137,9 +137,10 @@ The glue implements that import as a task of `<comp>_lift_imp`:
   that it writes:
 
   ```systemverilog
-  seq.xfer = bench_b_seq_pkg::dma_xfer::type_id::create("xfer");
-  seq.xfer.num_ch = xfer_num_ch;
-  if (!seq.xfer.randomize() with { ch == local::xfer_ch; ... })
+  psslift_obj_xfer = bench_b_seq_pkg::dma_xfer::type_id::create("xfer");
+  seq.xfer = psslift_obj_xfer;
+  psslift_obj_xfer.num_ch = xfer_num_ch;
+  if (!psslift_obj_xfer.randomize() with { ch == local::xfer_ch; ... })
   ```
 - **Fields that cannot be passed** (wider than 64 bits, `protected` or `local`, strings, queues) are
   left to the sequence's own randomize; the [lift report](report.md) lists
