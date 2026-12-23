@@ -143,6 +143,11 @@ one round of getters. A later call, or an unknown id, is a `uvm_error`.
 Because of these ids, runs of one sequence may overlap, on one sequencer or
 on several: each keeps its own inputs and results.
 
+To make actions overlap, put them in a PSS `parallel`. UVM's arbitration, and
+`lock()` or `grab()` in a sequence, then decide the order of their items. Two
+actions started from SystemVerilog on one model, such as two host sequences
+that share `pss`, take turns: the engine runs one at a time.
+
 ## Memory accesses
 
 The lifted model makes no memory accesses yet. PSS you add to it may:

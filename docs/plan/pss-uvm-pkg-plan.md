@@ -72,7 +72,7 @@ These win over anything below that says otherwise.
 | Q0 | Baseline test results; static lift of bench-up; gap table (§5) | done |
 | Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | done |
 | Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | done |
-| Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | code and docs done; the parallel test is left |
+| Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | done |
 | Q3 | Fixture bench B; bench-up sequence idioms | todo |
 | Q4 | Register model to PSS register groups (was P4) | deferred (owner, §0.1) |
 | Q5 | Register-level bodies to `exec body` (was P5) | deferred (owner, §0.1) |
@@ -378,3 +378,43 @@ None sent. Found:
   Seen on every model built with `pss_uvm_pkg.pss` (`pss_uvm_cfg_str`,
   `pss_uvm_cfg_str_s`). `test_glue_elaborates` ignores just that message, in
   just that file; remove the filter when pssc is fixed.
+- **pssc 0.8.0 (pssvm): two actions started from SystemVerilog on one VM take
+  turns**, on both engines (§0.1 item 6). Branches of a PSS `parallel` overlap.
+  This is what the host ABI specifies (zuspec-be-bc `docs/spec/host-abi.md`,
+  "One traversal at a time", ruled 2026-11-25), so it is a limit rather than a
+  defect. The code that serializes: `zbrt_run` with `take_turn` (zuspec-rt-eng
+  `share/rt/zbrt_host.c`) and `HostCall.run` with `CallTable.admit`
+  (zuspec-be-bc `interp/host.py`). For lifted models: put actions that must
+  overlap in a PSS `parallel`. The reproducer, without UVM or psslift
+  (`pssc build -o t.zbc --root pss_top --api --export-action '*' t.pss`,
+  `pssc sv-api -o rt.sv t.zbc`, `+pssvm.img=t.zbc`):
+
+  ```pss
+  import target function void hold(bit[32] id);
+  component pss_top {
+      action one { exec body { hold(1); } }
+      action two { exec body { hold(2); } }
+      action both { activity { parallel { do one; do two; } } }
+  }
+  ```
+
+  ```systemverilog
+  module top;
+    import pssvm_pkg::*;
+    import pss_top_rt_pkg::*;
+    class imp_c extends pss_top_imp_base #();
+      virtual task hold(input bit [31:0] id);
+        $display("%0t start %0d", $time, id);
+        #10;
+        $display("%0t end %0d", $time, id);
+      endtask
+    endclass
+    initial begin
+      pssvm_if vm; pss_top_exp_if e; imp_c imp;
+      imp = new; vm = pssvm::load(); e = pss_top_rt::create(vm, imp);
+      e.both();                      // 0 start 1, 0 start 2, 10 end 1, 10 end 2
+      fork e.one(); e.two(); join    // 10 start 1, 20 end 1, 20 start 2, 30 end 2
+      $finish;
+    end
+  endmodule
+  ```
