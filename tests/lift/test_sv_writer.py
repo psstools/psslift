@@ -197,3 +197,16 @@ def test_root_component_is_the_env_itself():
                           seqrs={"p::s": "vseqr"}, root_inst="uvm_test_top.e",
                           at_root=["p::s"])
     assert "component_h = pss_uvm_handle_table::to_handle(get_root());" in text
+
+
+@pytest.mark.parametrize("sim,lines", [
+    ("vlt", ['      - "verilator+seed+${{ seed }}"']),
+    ("vcs", ['      - "ntb_random_seed=${{ seed }}"']),
+    ("xzm", ['      - "seed=${{ seed }}"']),
+    ("mti", ["      args:", '      - "-sv_seed"', '      - "${{ seed }}"']),
+    ("xcm", ["      args:", '      - "-svseed"', '      - "${{ seed }}"']),
+    ("ivl", ['      - "psslift.root=${{ root }}"'])])
+def test_flow_seeds_the_simulator(sim, lines):
+    paths = flow_writer.PsscPaths("/rt/bc.sv", "/rt", "/pssvm", "/rt/l.so")
+    text = flow_writer.flow("c", ["/b/tb.sv"], ["top"], paths, "/pu", sim=sim)
+    assert text.splitlines()[-len(lines):] == lines

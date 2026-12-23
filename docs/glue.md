@@ -190,4 +190,7 @@ pss=/path/to/scenario.pss -D export=my_comp_c::my_scenario_a run` (leave
 
 Each run of the export within one simulation currently gets the same PSS
 values: the VM seeds every top-level traversal alike. For other values, run
-again with another seed: `dfm run -D seed=2 run`.
+again with another seed: `dfm run -D seed=2 run`. The `seed` parameter also
+seeds the simulator (Verilator: `+verilator+seed+`), because a sequence's
+`body()` makes choices the VM never sees: a `randcase`, or the `randomize`
+of an item. `+pssvm.seed=` alone would repeat those in every run.

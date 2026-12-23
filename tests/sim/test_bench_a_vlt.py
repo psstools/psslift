@@ -111,7 +111,7 @@ def _values(log, fields):
 
 
 # Each top-level traversal of one VM gets the same values, so the lifted
-# side runs once per seed (+pssvm.seed=1..COUNT); natively, COUNT runs in
+# side runs once per seed (-D seed=1..COUNT); natively, COUNT runs in
 # one simulation. Same spread: every value legal (BUS_CHECK) and, per
 # field, at least half as many distinct values as the native runs give.
 def test_value_spread_matches_native(lifted):

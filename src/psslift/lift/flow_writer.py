@@ -17,7 +17,7 @@ command sequence (pssc ``examples/fw_wb_dma_uvm``) for the lifted model:
    ``<comp>_lift_test``), ``+pssvm.img=`` the image, ``+psslift.export=``
    the action to run (``-D export=...``), ``+psslift.count=`` and
    ``+pssvm.seed=`` and ``+psslift.root=`` (``-D count=``, ``-D seed=``,
-   ``-D root=``).
+   ``-D root=``). ``seed`` also seeds the simulator (``_sim_seed``).
 
 Runtime paths come from ``pssc sv-pssvm-path`` (``pssc_paths``) when psslift
 runs, so the flow names the pssc it was lifted with. pss-uvm-pkg is a source
@@ -132,6 +132,26 @@ def _py_rt(paths: PsscPaths) -> List[str]:
             f"        PYTHONPATH: \"{paths.pythonpath}\""]
 
 
+#: How each simulator takes the seed of its own randomization: the ``SimRun``
+#: parameter and its values.
+_SEED = {"vlt": ("plusargs", ("verilator+seed+${{ seed }}",)),
+         "vcs": ("plusargs", ("ntb_random_seed=${{ seed }}",)),
+         "xzm": ("plusargs", ("seed=${{ seed }}",)),
+         "mti": ("args", ("-sv_seed", "${{ seed }}")),
+         "xcm": ("args", ("-svseed", "${{ seed }}"))}
+
+
+def _sim_seed(sim: str) -> List[str]:
+    """The end of the ``run`` task: the simulator's own seed. A leaf action's
+    sequence body makes choices the PSS VM never sees (``randcase``, an item's
+    ``randomize``), so the VM's seed alone would repeat them in every run."""
+    if sim not in _SEED:
+        return []
+    param, values = _SEED[sim]
+    out = [] if param == "plusargs" else [f"      {param}:"]
+    return out + [f"      - \"{v}\"" for v in values]
+
+
 def flow(comp: str, bench: Sequence[str], top: Sequence[str],
          paths: PsscPaths, pss_uvm: str, incdirs: Sequence[str] = (),
          defines: Sequence[str] = (), export: str = "",
@@ -157,8 +177,9 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             "      desc: How many times to run it (+psslift.count=)",
             "    seed:",
             "      type: int",
-            "      value: 0",
-            "      desc: The PSS VM's seed (+pssvm.seed=)",
+            "      value: 1",
+            "      desc: The seed of the PSS VM (+pssvm.seed=)"
+            + (" and of the simulator" if sim in _SEED else ""),
             "    root:",
             "      type: str",
             "      value: \"\"",
@@ -261,5 +282,6 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             "      - \"psslift.count=${{ count }}\"",
             "      - \"pssvm.seed=${{ seed }}\"",
             "      - \"psslift.root=${{ root }}\"",
+            *_sim_seed(sim),
             ""]
     return "\n".join(out)

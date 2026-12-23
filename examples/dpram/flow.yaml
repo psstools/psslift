@@ -27,7 +27,7 @@ package:
     pss_seed:
       type: int
       value: 1
-      desc: The PSS VM's seed for the lifted task
+      desc: The seed of the PSS VM and of the simulation for the lifted task
   imports:
   - hdlsim.vlt
   tasks:

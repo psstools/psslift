@@ -115,7 +115,7 @@ The flow's parameters are:
 |---|---|---|
 | `export` | the `--export` action, if any | the lifted action to run |
 | `count` | 1 | how many times to run it |
-| `seed` | 0 | the PSS solver's seed |
+| `seed` | 1 | the seed of the PSS solver and of the simulator's own randomization (with Verilator, 0 picks a random simulator seed) |
 | `test` | `dpram_env_c_lift_test` | the UVM test; a bench test runs the bench natively |
 | `pss` | none | more PSS files to compile with the model, such as a scenario |
 

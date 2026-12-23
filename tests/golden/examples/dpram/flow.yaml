@@ -13,8 +13,8 @@ package:
       desc: How many times to run it (+psslift.count=)
     seed:
       type: int
-      value: 0
-      desc: The PSS VM's seed (+pssvm.seed=)
+      value: 1
+      desc: The seed of the PSS VM (+pssvm.seed=) and of the simulator
     root:
       type: str
       value: ""
@@ -106,3 +106,4 @@ package:
       - "psslift.count=${{ count }}"
       - "pssvm.seed=${{ seed }}"
       - "psslift.root=${{ root }}"
+      - "verilator+seed+${{ seed }}"

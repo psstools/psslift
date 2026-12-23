@@ -98,7 +98,8 @@ the real bench. The task fails unless the run's log,
 `rundir/dpram.lift/rundir/dpram_env_c_lift.run/sim.log`, reports no
 `UVM_ERROR` or `UVM_FATAL`; the scoreboard's line there gives the reads and
 writes it checked. `export` takes any action in `lift-report.md`, and
-`pss_seed` sets the PSS VM's seed (`-D pss_seed=3`).
+`pss_seed` sets the seed of the PSS VM and of the lifted simulation
+(`-D pss_seed=3`).
 
 ## 4. Write a new scenario in PSS
 
