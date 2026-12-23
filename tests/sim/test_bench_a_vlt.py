@@ -249,3 +249,66 @@ def test_vseq_order_and_counts_match_native(tmp_path, opts):
     # Every (sequencer, op) native runs use, the lifted runs use too.
     kinds = lambda s: {t.rstrip("1") for t in s.split()}
     assert kinds(native) == kinds(lift) == {"aW", "bR", "bW", "aR"}
+
+
+# Runs of one sequence in parallel, on one sequencer and on two, keep their
+# own values. wide_seq passes more of them than one import carries (addr and
+# the 16 bytes of pat); its constraint refuses the values of two runs mixed.
+# The driver answers a read of addr with ~addr, in zero time.
+WIDE_SEQ = """
+  class wide_seq extends read_seq;
+    rand bit [7:0] pat[16];
+    `uvm_object_utils(wide_seq)
+    constraint c_pat { foreach (pat[i]) pat[i] == addr[7:0]; }
+    function new(string name = "wide_seq"); super.new(name); endfunction
+  endclass
+
+  class bench_a_env extends uvm_env;"""
+PARALLEL = """
+extend component bus_agent_c {
+    import std_pkg::*;
+    action read_chk_a : read_seq_a {
+        exec body {
+            super;
+            message(NONE, "READ_CHK addr=%d rdata=%d", addr, rdata);
+        }
+    }
+    action wide_chk_a : wide_seq_a {
+        exec body {
+            super;
+            message(NONE, "WIDE_CHK addr=%d rdata=%d", addr, rdata);
+        }
+    }
+}
+extend component bench_a_env_c {
+    action parallel_a {
+        activity {
+            parallel {
+                do bus_agent_c::read_chk_a with { comp == this.comp.agent; addr == 1; };
+                do bus_agent_c::read_chk_a with { comp == this.comp.agent; addr == 2; };
+                do bus_agent_c::read_chk_a with { comp == this.comp.agent2; addr == 3; };
+                do bus_agent_c::wide_chk_a with { comp == this.comp.agent; addr == 4; };
+                do bus_agent_c::wide_chk_a with { comp == this.comp.agent; addr == 5; };
+                do bus_agent_c::wide_chk_a with { comp == this.comp.agent2; addr == 6; };
+            }
+        }
+    }
+}
+"""
+
+
+def test_parallel_runs_keep_their_own_values(tmp_path):
+    text = (BENCH / "bench_a_tb.sv").read_text()
+    old = "\n  class bench_a_env extends uvm_env;"
+    assert text.count(old) == 1
+    tb = tmp_path / "bench_a_tb.sv"
+    tb.write_text(text.replace(old, WIDE_SEQ))
+    env = _lift(tmp_path, "bus_agent_c::read_seq_a", tb)
+    with open(tmp_path / "bench_a_env_c_lift.pss", "a") as f:
+        f.write(PARALLEL)
+    log = _run(tmp_path, env, export="bench_a_env_c::parallel_a", count=3)
+    runs = re.findall(r"(READ|WIDE)_CHK addr=(\d+) rdata=(\d+)", log)
+    want = [(k, str(a), str(0xffffffff - a)) for a, k in
+            enumerate(("READ",) * 3 + ("WIDE",) * 3, 1)]
+    assert sorted(runs) == sorted(want * 3)
+    assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
