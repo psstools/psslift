@@ -150,3 +150,4 @@ Paths are under `packages/` unless they start with `docs/`. These are git repos 
 - 2026-12-23: step 2 done: all five repos' tests compared, nothing new fails.
 - 2026-12-23: step 3 done in the Python engine; the C engine and the SV run loop are next.
 - 2026-12-23: step 3 done in both engines and the SV run loop: a call from the process serving a request reaches that request's scenario.
+- 2026-12-23: step 6 done for pss-uvm-pkg and psslift: component handles are `chandle` in SV, and sequences sharing one model overlap. The lifted benches' simulations all pass. The wb_dma example is next.
