@@ -137,6 +137,7 @@ Paths are under `packages/` unless they start with `docs/`. These are git repos 
   - psslift 376 / 0, and its simulations 36 / 0.
   - The eight C engine files that do not import include `test_c_engine_concurrency.py` and `test_c_engine_handles.py`, which this work must rewrite: get them to import first.
 - **A test runner needs one shared tree** (step 2): pssunit's count of failed checks, and what set-up writes, are component fields. With a private copy per call both are lost, and a failed check goes unseen (seen in pssc's `test_pssvm_shim.py`: `checks_failed()` gave 0, not 1). So both engines have a switch, `share_tree`, off by default: while on, every call runs on the initial tree. pssc's test runners turn it on; a bench that starts scenarios does not. In host-abi.md, "Scenario lifecycle".
+- **Two more users of one shared tree** (step 2): be-bc's Python `Session` (one tree whose functions a host calls in turn, so an interrupt handler must run on that tree too), and the `op-model-sv-vm` facade, which calls functions only and must keep the model's fields between calls, as op-model-sv's object does. Without it the constructor's writes were lost and the facade accessed address 0.
 
 ## Log
 - 2026-12-23: plan agreed; nothing implemented.
