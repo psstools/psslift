@@ -63,6 +63,17 @@ def test_chunked_args_are_stashed():
         "psslift_seqr(component_h, \"\", \"s\"));" in text
 
 
+def test_field_of_another_package():
+    """Verilator does not find it by its bare name; only it is written twice."""
+    text = glue_of(SeqClass("p::s", "q::b", None, "p::item", None, rand_fields=(
+        rf("far", cls="q::b"), rf("near"))))
+    lines = [line.strip() for line in text.splitlines()]
+    k = lines.index("seq.far == local::far;")
+    assert lines[k - 1].startswith("`ifdef VERILATOR")
+    assert lines[k + 1:k + 5] == \
+        ["`else", "far == local::far;", "`endif", "near == local::near;"]
+
+
 def test_getter_reads_last_started():
     text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
                             None, outputs=(Field("st", "bit[31:0]", "p::s",

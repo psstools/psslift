@@ -81,6 +81,39 @@ def _ref(e: ir.Expr) -> str:
     raise TypeError(f"not a field part: {e!r}")
 
 
+def _root(e: ir.Expr) -> str:
+    """The field a field part belongs to."""
+    while not isinstance(e, ir.Ref):
+        e = e.base
+    return e.name
+
+
+def _pins(s: SeqClass, pinned: Sequence[Tuple[Arg, str]]) -> List[str]:
+    """The ``with`` items of *s*'s ``randomize``: each field part equals its
+    variable. Verilator does not find a field by its bare name when a class
+    of another package declares it; there alone the name of the object goes
+    in front (``seq.f`` pins the field in Verilator, but the LRM does not say
+    so, hence the bare name for the other simulators)."""
+    pkg = s.cls.rpartition("::")[0]
+    far = {f.name for f in s.rand_fields
+           if f.declared_in.rpartition("::")[0] != pkg}
+
+    def item(a: Arg, var: str, obj: str = "") -> str:
+        _n, t, e = a
+        lhs, rhs = f"{obj}{_ref(e)}", f"local::{var}"
+        if isinstance(t, ir.EnumRef):
+            lhs, rhs = f"int'({lhs})", f"int'({rhs})"
+        return f"  {lhs} == {rhs};"
+
+    inherited = [(a, v) for a, v in pinned if _root(a[2]) in far]
+    out: List[str] = []
+    if inherited:
+        out += ["`ifdef VERILATOR  // needs `seq.` for a field of another package"]
+        out += [item(a, v, "seq.") for a, v in inherited]
+        out += ["`else"] + [item(a, v) for a, v in inherited] + ["`endif"]
+    return out + [item(a, v) for a, v in pinned if _root(a[2]) not in far]
+
+
 def _fmt(t: ir.Type) -> str:
     return "'h%0h" if isinstance(t, ir.Bit) and (t.width or 1) >= 16 \
         else "%0d"
@@ -128,11 +161,7 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
             for f in unpassed]
     if pinned:
         out.append("  if (!seq.randomize() with {")
-        for (_, t, e), var in pinned:
-            lhs, rhs = _ref(e), f"local::{var}"
-            if isinstance(t, ir.EnumRef):
-                lhs, rhs = f"int'({lhs})", f"int'({rhs})"
-            out.append(f"        {lhs} == {rhs};")
+        out += [f"      {line}" for line in _pins(s, pinned)]
         fmt = " ".join(f"{n}={_fmt(t)}" for (n, t, _), _v in pinned)
         vals = ", ".join(v for _a, v in pinned)
         out += ["      })",
