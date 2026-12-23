@@ -36,8 +36,8 @@ Step S0 copies the design into this repo so the two travel together.
 | P3a | Virtual sequences → activities (psslift's own body walker, `randcase` included) | psslift | P2 | done: compositional bodies (start, fork/join, repeat, for, foreach, if, case, randcase) lift to compound actions in the env component, steered to agents; others fall back to a leaf with a `body` row; lifted vseq_mix matches native start order per sequencer over 20 seeds under Verilator |
 | P3b | Tests/component phases: lift-and-shift; `psslift explore`; first-hour demo | psslift | P3a | todo |
 | O1 | `psslift observe`: observer package and suite report | psslift | P1d | todo |
-| P4 | `uvm_reg_block` → PSS register groups | psslift | P2 | todo; now step Q4 of `pss-uvm-pkg-plan.md` |
-| P5 | `uvm_reg_sequence` → `exec body`; op-model-c proof | psslift | P4 | todo; now step Q5 of `pss-uvm-pkg-plan.md` |
+| P4 | `uvm_reg_block` → PSS register groups | psslift | P2 | deferred (owner, 2026-12-23; `pss-uvm-pkg-plan.md` §0.1) |
+| P5 | `uvm_reg_sequence` → `exec body`; op-model-c proof | psslift | P4 | deferred (owner, 2026-12-23; `pss-uvm-pkg-plan.md` §0.1) |
 | O2 | Trace-to-activity induction, observed-vs-allowed, three-tier suite | psslift | P3b, O1 | todo |
 | O3 | Coverage-closure loop through M9 inference | psslift, pssc | O2 | todo |
 | P6 | (dropped: psslift does not depend on sphinx-systemverilog; see §2.0) | — | — | dropped |
