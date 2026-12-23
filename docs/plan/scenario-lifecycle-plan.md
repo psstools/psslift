@@ -129,7 +129,15 @@ Paths are under `packages/` unless they start with `docs/`. These are git repos 
 - **Where the rulings are** (step 1): be-bc `docs/spec/host-abi.md`, "Scenario lifecycle", with its "Contexts" part; pssc `docs/design/pssvm-in-practice.md` §4.1 (lifecycle) and §3.0.2 (the context argument). The old text is kept and marked superseded. "Concurrent calls" in `host-abi.md` still says what the engines do today: step 2 rewrites it, and also the other mentions of `$run_end`, `WAIT` `TURN` and self-wait in that file and in `pssc/docs/simulation.rst`.
 - **A failed scenario** ends itself and the calls into it, not the others (decided in step 1; the plan only said that the failing one reports).
 - **pssc's compliance suite cannot run here:** it needs pss-corpus, which is not in `packages/`.
+- **Old test failures, before any engine change** (passed / failed; logs and lists in the git-ignored `build/baseline/`):
+  - be-bc 648 / 4: three need `zuspec.dataclasses`, which is not installed; one compares a list of 63 API functions with 64.
+  - rt-eng 394 / 4: three in `test_events.py` (`'VM' object has no attribute 'cobj'` for a model with no component tree); one shim method list.
+  - pssc: C engine files 1061 / 14 (eight files do not import: no `pssvm_dpi_shim` or `abi_script` on the path), other unit tests 4563 / 91 (mostly no `zuspec.dataclasses`; also no `covsight`, no pss-corpus), pssunit, dvflow, sv and sim 132 / 4, progseq 4231 / 22 (12 are two error-message cases on six targets).
+  - pss-uvm-pkg 97 / 1: an unexpected `UVM_ERROR` in the bench example.
+  - psslift 376 / 0, and its simulations 36 / 0.
+  - The eight C engine files that do not import include `test_c_engine_concurrency.py` and `test_c_engine_handles.py`, which this work must rewrite: get them to import first.
 
 ## Log
 - 2026-12-23: plan agreed; nothing implemented.
 - 2026-12-23: step 1 done, in be-bc and pssc. No engine code changed.
+- 2026-12-23: old test failures recorded for all five repos. Step 2 designed for pyvm, not started.
