@@ -7,14 +7,15 @@ from pathlib import Path
 import pytest
 
 from psslift import frontend
-from psslift.lift import actions, ir, sv_writer
+from psslift.lift import actions, flow_writer, ir, sv_writer
 from psslift.model import Field, RandField, SeqClass
 
 import model_cases
 import pss_cases
 from test_actions import REGEN, _pssc
 
-SHARE_SV = Path(sv_writer.__file__).resolve().parents[1] / "share" / "sv"
+
+PSS_UVM = Path(flow_writer.pss_uvm_dir(cwd=str(Path(__file__).parent)))
 
 
 def rf(name, t=ir.Bit(8), cls="p::s"):
@@ -37,10 +38,10 @@ def test_task_pins_every_passed_value():
     text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
                             "p::seqr_t", rand_fields=(
                                 rf("len"), rf("op", ir.EnumRef("op_e")))))
-    assert "class c_lift_imp extends c_imp_base #(uvm_object);" in text
+    assert "class c_lift_imp extends pss_uvm_imp #(c_imp_base #(uvm_object));" in text
     assert "virtual task psslift_s(input string inst, input bit [7:0] len, " \
            "input op_e op);" in text
-    assert "seqr = psslift_find #(p::seqr_t)::at(inst);" in text
+    assert "seqr = pss_uvm_handle #(p::seqr_t)::get(pss_uvm_find_s(inst));" in text
     assert "len == local::len;" in text
     assert "int'(op) == int'(local::op);" in text
     # Through the base class: a field of p::s named `start` hides the task.
@@ -57,8 +58,8 @@ def test_chunked_args_are_stashed():
     assert "virtual task psslift_s_args0(input bit [7:0] f0," in text
     assert "f0 == local::psslift_s__f0;" in text
     assert "f19 == local::f19;" in text
-    assert "seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(inst);" \
-        in text
+    assert "seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(" \
+        "pss_uvm_find_s(inst));" in text
 
 
 def test_getter_reads_last_started():
@@ -100,7 +101,9 @@ def _runtime_sv(tmp_path):
     pssvm.write_text(re.sub(r"\bglobal\(", "global_opt(",
                             (pssc_sv / "pssvm_pkg.sv").read_text()))
     files = [Path(eng.__path__[0]) / "share" / "sv" / "zsp_rt_bc_pkg.sv",
-             pssc_sv / "pssc_reg_pkg.sv", pssvm, pssc_sv / "pssvm_uvm_pkg.sv"]
+             pssc_sv / "pssc_reg_pkg.sv", pssvm, pssc_sv / "pssvm_uvm_pkg.sv",
+             PSS_UVM / "src/sv/pss_uvm_pkg.sv",
+             PSS_UVM / "src/sv/pss_uvm_pssvm_pkg.sv"]
     return [str(f) for f in files], Path(bc.__path__[0]) / "share" / "sv"
 
 
@@ -118,6 +121,7 @@ def test_glue_elaborates(name, tmp_path):
     zbc, api = tmp_path / "m.zbc", tmp_path / "api.sv"
     r = subprocess.run([pssc, "build", "--image", str(zbc), "--root", root,
                         "--api", "--export-action", "*",
+                        str(PSS_UVM / "src/pss/pss_uvm_pkg.pss"),
                         str(pss_cases.GOLDEN_PSS / f"{pss}.pss")],
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stdout + r.stderr
@@ -128,9 +132,9 @@ def test_glue_elaborates(name, tmp_path):
     (tmp_path / f"{root}_lift_test.svh").write_text(sv_writer.host_test(root))
     tpkg = tmp_path / f"{root}_lift_test_pkg.sv"
     tpkg.write_text(sv_writer.wrap_test(root))
-    fe = frontend.load([f"+incdir+{incdir}", f"+incdir+{tmp_path}", *runtime,
+    fe = frontend.load([f"+incdir+{incdir}", f"+incdir+{tmp_path}",
+                        f"+incdir+{PSS_UVM / 'src/sv'}", *runtime,
                         str(api), str(model_cases.BENCH_A),
-                        str(SHARE_SV / "psslift_pkg.sv"),
                         str(model_cases.GOLDEN_SV / f"{name}.sv"), str(tpkg)])
     assert [str(d) for d in fe.diags] == []
 
@@ -138,13 +142,22 @@ def test_glue_elaborates(name, tmp_path):
 def test_host_seq_runs_named_export():
     text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
                             None))
-    assert "class c_lift_host_seq extends uvm_sequence #(uvm_sequence_item);" \
-        in text
-    assert '$value$plusargs("psslift.export=%s", export_name)' in text
-    assert "vm = pssvm::load();" in text
-    assert "vm.add_listener(pssvm_uvm_listener::get());" in text
-    assert "root = c_rt::create(vm, new_imp());" in text
-    assert "vm.traverse(export_name);" in text
+    assert "class c_lift_host_seq extends pss_uvm_host_seq #(c_exp_if);" in text
+    assert '$value$plusargs("psslift.export=%s", action)' in text
+    assert "vm = pss_uvm_load();" in text
+    assert "pss = c_rt::create(vm, imp);" in text
+    assert "super.run_actions();" in text
+    assert "set_root" not in text and "psslift_find" not in text   # no env
+
+
+def test_env_glue_looks_below_the_given_root():
+    s = SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item", "p::seqr_t")
+    text = sv_writer.glue([s], actions.lift_actions([s]), "c",
+                          seqrs={"p::s": "seqr"}, root_inst="uvm_test_top.e")
+    assert "::get(psslift_find({inst, \".seqr\"}));" in text
+    assert 'string from = "uvm_test_top.e.";' in text
+    assert '$value$plusargs("psslift.root=%s", root_inst)' in text
+    assert "imp.set_root(env);" in text
 
 
 def test_host_test_starts_host_seq():

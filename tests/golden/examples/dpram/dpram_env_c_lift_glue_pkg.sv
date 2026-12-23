@@ -2,13 +2,12 @@
 package dpram_env_c_lift_glue_pkg;
   import uvm_pkg::*;
   `include "uvm_macros.svh"
-  import pssc_reg_pkg::*;
   import pssvm_pkg::*;
-  import pssvm_uvm_pkg::*;
-  import psslift_pkg::*;
+  import pss_uvm_pkg::*;
+  import pss_uvm_pssvm_pkg::*;
   import dpram_env_c_rt_pkg::*;
 
-  class dpram_env_c_lift_imp extends dpram_env_c_imp_base #(uvm_object);
+  class dpram_env_c_lift_imp extends pss_uvm_imp #(dpram_env_c_imp_base #(uvm_object));
     function new(string name = "");
       super.new(name);
     endfunction
@@ -17,7 +16,7 @@ package dpram_env_c_lift_glue_pkg;
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::burst_write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_find({inst, ".seqr"}));
       seq = dpram_tb_pkg::burst_write_seq::type_id::create({"psslift_", inst, "_burst_write_seq"});
       if (!seq.randomize() with {
             base == local::base;
@@ -40,7 +39,7 @@ package dpram_env_c_lift_glue_pkg;
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::rand_rw_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_find({inst, ".seqr"}));
       seq = dpram_tb_pkg::rand_rw_seq::type_id::create({"psslift_", inst, "_rand_rw_seq"});
       if (!seq.randomize() with {
             is_write == local::is_write;
@@ -56,7 +55,7 @@ package dpram_env_c_lift_glue_pkg;
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_find({inst, ".seqr"}));
       seq = dpram_tb_pkg::read_seq::type_id::create({"psslift_", inst, "_read_seq"});
       if (!seq.randomize() with {
             raddr == local::raddr;
@@ -70,7 +69,7 @@ package dpram_env_c_lift_glue_pkg;
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_find({inst, ".seqr"}));
       seq = dpram_tb_pkg::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
       if (!seq.randomize() with {
             waddr == local::waddr;
@@ -82,47 +81,24 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task read8(addr_handle_t addr, output bit [7:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("read8 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task read16(addr_handle_t addr, output bit [15:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("read16 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task read32(addr_handle_t addr, output bit [31:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("read32 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task read64(addr_handle_t addr, output bit [63:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("read64 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task write8(addr_handle_t addr, bit [7:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("write8 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task write16(addr_handle_t addr, bit [15:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("write16 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task write32(addr_handle_t addr, bit [31:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("write32 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task write64(addr_handle_t addr, bit [63:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("write64 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
+    // The component at `path`, a full name in the env the model was lifted
+    // from, looked up in the env given to set_root().
+    protected function bit [63:0] psslift_find(string path);
+      string from = "uvm_test_top.env.";
+      if (path.len() > from.len() && path.substr(0, from.len() - 1) == from)
+        path = path.substr(from.len(), path.len() - 1);
+      return pss_uvm_find_s(path);
+    endfunction
   endclass
 
   // Runs one export of the lifted model (+psslift.export=<action>) on
   // the image +pssvm.img=<image.zbc>, count times (+psslift.count=,
-  // default 1); start it with a null sequencer.
-  class dpram_env_c_lift_host_seq extends uvm_sequence #(uvm_sequence_item);
+  // default 1); start it with a null sequencer. passed() is the verdict.
+  class dpram_env_c_lift_host_seq extends pss_uvm_host_seq #(dpram_env_c_exp_if);
     `uvm_object_utils(dpram_env_c_lift_host_seq)
-    string export_name;  // set, or taken from +psslift.export=
+    // `action`, the export to run: set, or taken from +psslift.export=
     int unsigned count;  // set, or taken from +psslift.count= (default 1)
-    bit    ok;           // the VM's status after the last run
+    string root_inst;    // the env to run in: set, or taken from +psslift.root=
 
     function new(string name = "dpram_env_c_lift_host_seq");
       super.new(name);
@@ -134,29 +110,45 @@ package dpram_env_c_lift_glue_pkg;
       return imp;
     endfunction
 
-    task body();
+    // Loads the image and creates the model; not called when `pss` is set.
+    virtual function void new_model();
+      dpram_env_c_lift_imp imp = new_imp();
       pssvm_if vm;
-      dpram_env_c_exp_if root;
-      if (export_name == "")
-        void'($value$plusargs("psslift.export=%s", export_name));
-      if (export_name == "")
+      uvm_component env;
+      if (root_inst == "")
+        void'($value$plusargs("psslift.root=%s", root_inst));
+      if (root_inst == "")
+        root_inst = "uvm_test_top.env";
+      env = uvm_root::get().find(root_inst);
+      if (env == null)
+        `uvm_fatal("PSSLIFT", {"no component at '", root_inst, "', the env to run the lifted model in (+psslift.root=<path>)"})
+      imp.set_root(env);
+      vm = pss_uvm_load();  // +pssvm.img=
+      if (vm == null) return;
+      pss = dpram_env_c_rt::create(vm, imp);
+      if (pss == null)
+        `uvm_fatal("PSSLIFT", {"dpram_env_c_rt::create: ", vm.error()})
+    endfunction
+
+    virtual task body();
+      if (action == "")
+        void'($value$plusargs("psslift.export=%s", action));
+      if (action == "")
         `uvm_fatal("PSSLIFT", "no export to run: +psslift.export=<action> (an action of the lifted model)")
       if (count == 0 && !$value$plusargs("psslift.count=%d", count))
         count = 1;
-      vm = pssvm::load();
-      if (vm == null)
-        `uvm_fatal("PSSLIFT", "cannot load the PSS image: +pssvm.img=<image.zbc> (see the PSSVM-ERROR above)")
-      // A failed call is a uvm_error (a fatal a uvm_fatal), id PSSVM.
-      vm.add_listener(pssvm_uvm_listener::get());
-      root = dpram_env_c_rt::create(vm, new_imp());
-      if (root == null)
-        `uvm_fatal("PSSLIFT", {"dpram_env_c_rt::create: ", vm.error()})
-      if (vm.find_action(export_name) == null)
-        `uvm_fatal("PSSLIFT", {"+psslift.export=", export_name, ": ", vm.error()})
+      if (pss == null)
+        new_model();
+      super.body();
+    endtask
+
+    virtual task run_actions();
+      pssvm_if vm = get_vm();
+      if (vm.find_action(action) == null)
+        `uvm_fatal("PSSLIFT", {"+psslift.export=", action, ": ", vm.error()})
       repeat (count) begin
-        vm.traverse(export_name);
-        ok = vm.status() != 0;
-        if (!ok) break;
+        super.run_actions();
+        if (failures.size() != 0) break;
       end
     endtask
   endclass

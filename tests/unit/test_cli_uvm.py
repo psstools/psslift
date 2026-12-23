@@ -153,15 +153,15 @@ def test_env_writes_the_component_tree(lifted_env):
 def test_env_glue_finds_the_sequencer_under_the_agent(lifted_env):
     _, out = lifted_env
     glue = (out / "bench_a_env_c_lift_glue_pkg.sv").read_text()
-    assert "psslift_find #(bench_a::bus_sequencer)::at(psslift_root::map(" \
-        "{inst, \".seqr\"}, \"uvm_test_top.env\"));" in glue
+    assert "pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_find(" \
+        "{inst, \".seqr\"}));" in glue
 
 
 def test_env_glue_starts_a_vseq_on_the_virtual_sequencer(lifted_env):
     _, out = lifted_env
     glue = (out / "bench_a_env_c_lift_glue_pkg.sv").read_text()
-    assert "psslift_find #(bench_a_tb::bench_a_vseqr)::at(psslift_root::map(" \
-        "{inst, \".vseqr\"}, \"uvm_test_top.env\"));" in glue
+    assert "pss_uvm_handle #(bench_a_tb::bench_a_vseqr)::get(psslift_find(" \
+        "{inst, \".vseqr\"}));" in glue
     assert "psslift_vseq_mix" not in glue    # compound: no glue task
 
 
@@ -185,3 +185,34 @@ def test_env_unknown_class_fails(tmp_path, capsys):
                    "-o", str(tmp_path), "--config", str(tmp_path / "none.toml")])
     assert rc == cli.FAILED
     assert "no_such_env" in capsys.readouterr().err
+
+
+def _pss_uvm_tree(root: Path) -> Path:
+    pss = root / "src" / "pss" / "pss_uvm_pkg.pss"
+    pss.parent.mkdir(parents=True)
+    pss.write_text("")
+    return root
+
+
+def test_pss_uvm_is_the_option_then_the_variable_then_packages(
+        tmp_path, monkeypatch):
+    monkeypatch.delenv("PSS_UVM", raising=False)
+    opt, var = (_pss_uvm_tree(tmp_path / n) for n in ("opt", "var"))
+    ivpm = _pss_uvm_tree(tmp_path / "proj" / "packages" / "pss-uvm-pkg")
+    below = tmp_path / "proj" / "sim" / "a"
+    below.mkdir(parents=True)
+    find = flow_writer.pss_uvm_dir
+    assert find(cwd=str(below)) == str(ivpm)
+    monkeypatch.setenv("PSS_UVM", str(var))
+    assert find(cwd=str(below)) == str(var)
+    assert find("../../../opt", cwd=str(below)) == str(opt)
+
+
+def test_a_wrong_pss_uvm_writes_no_flow(tmp_path, capsys):
+    rc = cli.main(["uvm", str(BENCH_A), "-o", str(tmp_path / "o"),
+                   "--config", str(tmp_path / "none.toml"), "--top", "t",
+                   "--pss-uvm", str(tmp_path)])
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "no flow.yaml: --pss-uvm names" in err
+    assert not (tmp_path / "o" / "flow.yaml").exists()

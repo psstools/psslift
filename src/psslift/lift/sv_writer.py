@@ -1,11 +1,13 @@
 """The SV glue package (design §7.1, plan P1c.1).
 
-``glue`` writes ``<comp>_lift_glue_pkg``: class ``<comp>_lift_imp`` extends
-the ``<comp>_imp_base #(uvm_object)`` that ``pssc sv-api`` generates and
-implements each import ``actions.lift_actions`` declared:
+``glue`` writes ``<comp>_lift_glue_pkg``: class ``<comp>_lift_imp`` is
+pss-uvm-pkg's ``pss_uvm_imp`` over the ``<comp>_imp_base #(uvm_object)`` that
+``pssc sv-api`` generates, and implements each import
+``actions.lift_actions`` declared:
 
 - ``psslift_<cls>(inst, ...)`` finds the sequencer at UVM path ``inst``,
-  or ``inst.<name>`` for a class placed in a tree component (``psslift_find``, typed by the sequence's ``p_sequencer`` when it
+  or ``inst.<name>`` for a class placed in a tree component
+  (``pss_uvm_find_s``, typed by the sequence's ``p_sequencer`` when it
   declares one), creates the sequence through the factory, randomizes it
   with every passed value pinned (``randomize() with { f == local::f; }``,
   so SV constraints, lifted or residual, stay in force), reports a refusal
@@ -16,12 +18,14 @@ implements each import ``actions.lift_actions`` declared:
   ``psslift_<cls>`` call that starts the sequence.
 - ``psslift_<cls>_get_<f>(status)`` gives field ``f`` of the last ``<cls>`` the
   glue started, as the output sv-api declares for an import with a result; the getter follows its import in the same exec block.
-- The memory methods of ``pss_mem_if`` are ``uvm_fatal`` stubs (§7.1.1).
 
-The same package holds ``<comp>_lift_host_seq`` (§7.2, after the WB DMA
-``wb_dma_par_xfer_seq``): it loads the image (``pssvm::load``, from
-``+pssvm.img=``), adds the UVM listener, creates the root over a
-``<comp>_lift_imp`` and traverses the export named by ``+psslift.export=``.
+The rest of the import object (memory accesses, component lookup, output) is
+pss-uvm-pkg's.
+
+The same package holds ``<comp>_lift_host_seq`` (§7.2), a
+``pss_uvm_host_seq``: it loads the image (``pss_uvm_load``, from
+``+pssvm.img=``), creates the root over a ``<comp>_lift_imp`` and traverses
+the export named by ``+psslift.export=``.
 ``host_test`` writes ``<comp>_lift_test``, which starts it in ``run_phase``;
 ``wrap_test`` wraps that test in a package for a flow to compile.
 
@@ -39,9 +43,6 @@ from psslift.model import BodyClass, SeqClass
 
 #: The generic sequencer type when a sequence declares no ``p_sequencer``.
 ANY_SEQR = "uvm_pkg::uvm_sequencer_base"
-
-_MEM = [("read", w) for w in (8, 16, 32, 64)] + \
-       [("write", w) for w in (8, 16, 32, 64)]
 
 
 def sv_type(t: ir.Type) -> str:
@@ -98,8 +99,7 @@ def _seqr(s: SeqClass, by_name: Dict[str, SeqClass]) -> str:
 
 
 def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
-                has_outs: bool, sub: Optional[str] = None,
-                root_inst: str = "") -> List[str]:
+                has_outs: bool, sub: Optional[str] = None) -> List[str]:
     cls, short = s.cls, short_name(s.cls)
     pinned: List[Tuple[Arg, str]] = \
         [(a, _stash(cls, a[0])) for chunk in args.chunks for a in chunk] + \
@@ -109,9 +109,9 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
            f"  {seqr} seqr;",
            f"  {cls} seq;",
            "  uvm_sequence_base seq_base;  // a field named start hides seq.start",
-           f"  seqr = psslift_find #({seqr})::at("
-           + (f"psslift_root::map({{inst, \".{sub}\"}}, \"{root_inst}\")"
-              if sub else "inst") + ");",
+           f"  seqr = pss_uvm_handle #({seqr})::get("
+           + (f"psslift_find({{inst, \".{sub}\"}})"
+              if sub else "pss_uvm_find_s(inst)") + ");",
            f"  seq = {cls}::type_id::create({{\"psslift_\", inst, \"_{short}\"}});"]
     out += [f"  // {f}: not passed (wider than 64 bits); randomize picks it"
             for f in unpassed]
@@ -140,11 +140,12 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
 def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
          header: Tuple[str, ...] = (),
          seqrs: Optional[Mapping[str, str]] = None,
-         root_inst: str = "uvm_test_top.env") -> str:
+         root_inst: str = "") -> str:
     """``<comp>_lift_glue_pkg`` for the concrete sequences of *lift*.
     *seqrs* maps a class placed in a tree component to the UVM name of its
-    sequencer under the ``inst`` it is passed (``components.Placed``); that
-    path is moved from *root_inst* to ``+psslift.root=`` when it is given."""
+    sequencer under the ``inst`` it is passed (``components.Placed``).
+    *root_inst* is the UVM path of the lifted env, "" when no tree was lifted:
+    the import object looks below it, or below ``+psslift.root=``."""
     seqrs = seqrs or {}
     by_name = {s.cls: s for s in seqs}
     decls = {d.name: d for d in lift.structs}
@@ -172,8 +173,7 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
             members.append(f"protected {cls} {import_name(cls)}__last;")
         body.append("")
         body += _start_task(s, _seqr(s, by_name), args,
-                            unpassed.get(cls, ()), bool(outs), seqrs.get(cls),
-                            root_inst)
+                            unpassed.get(cls, ()), bool(outs), seqrs.get(cls))
         for f in outs:
             last = f"{import_name(cls)}__last"
             ret = sv_type(f.pss_type)
@@ -190,27 +190,28 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
                      "  end",
                      f"  status = {val};",
                      "endtask"]
-    for op, w in _MEM:
-        data = f"output bit [{w - 1}:0] data" if op == "read" \
-            else f"bit [{w - 1}:0] data"
+    if any(cls in seqrs for cls, _act in lift.classes):
         body += ["",
-                 f"virtual task {op}{w}(addr_handle_t addr, {data});",
-                 f"  `uvm_fatal(\"PSSLIFT\", $sformatf(\"{op}{w} of 'h%0h: "
-                 f"the lifted model has no memory accesses yet (psslift design 7.1.1)\", addr))",
-                 "endtask"]
+                 "// The component at `path`, a full name in the env the model was lifted",
+                 "// from, looked up in the env given to set_root().",
+                 "protected function bit [63:0] psslift_find(string path);",
+                 f"  string from = \"{root_inst}.\";",
+                 "  if (path.len() > from.len() && path.substr(0, from.len() - 1) == from)",
+                 "    path = path.substr(from.len(), path.len() - 1);",
+                 "  return pss_uvm_find_s(path);",
+                 "endfunction"]
 
     pkg, imp = f"{comp}_lift_glue_pkg", f"{comp}_lift_imp"
     out = [f"// {h}" for h in header]
     out += [f"package {pkg};",
             "  import uvm_pkg::*;",
             "  `include \"uvm_macros.svh\"",
-            "  import pssc_reg_pkg::*;",
             "  import pssvm_pkg::*;",
-            "  import pssvm_uvm_pkg::*;",
-            "  import psslift_pkg::*;",
+            "  import pss_uvm_pkg::*;",
+            "  import pss_uvm_pssvm_pkg::*;",
             f"  import {comp}_rt_pkg::*;",
             "",
-            f"  class {imp} extends {comp}_imp_base #(uvm_object);"]
+            f"  class {imp} extends pss_uvm_imp #({comp}_imp_base #(uvm_object));"]
     out += [f"    {m}" for m in members]
     if members:
         out.append("")
@@ -219,22 +220,25 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
             "    endfunction"]
     out += [f"    {line}" if line else "" for line in body]
     out += ["  endclass", ""]
-    out += [f"  {line}" if line else "" for line in _host_seq(comp)]
+    out += [f"  {line}" if line else "" for line in _host_seq(comp, root_inst)]
     out += ["endpackage", ""]
     return "\n".join(out)
 
 
-def _host_seq(comp: str) -> List[str]:
+def _host_seq(comp: str, root_inst: str) -> List[str]:
     seq, imp = f"{comp}_lift_host_seq", f"{comp}_lift_imp"
-    return [
+    out = [
         "// Runs one export of the lifted model (+psslift.export=<action>) on",
         "// the image +pssvm.img=<image.zbc>, count times (+psslift.count=,",
-        "// default 1); start it with a null sequencer.",
-        f"class {seq} extends uvm_sequence #(uvm_sequence_item);",
+        "// default 1); start it with a null sequencer. passed() is the verdict.",
+        f"class {seq} extends pss_uvm_host_seq #({comp}_exp_if);",
         f"  `uvm_object_utils({seq})",
-        "  string export_name;  // set, or taken from +psslift.export=",
-        "  int unsigned count;  // set, or taken from +psslift.count= (default 1)",
-        "  bit    ok;           // the VM's status after the last run",
+        "  // `action`, the export to run: set, or taken from +psslift.export=",
+        "  int unsigned count;  // set, or taken from +psslift.count= (default 1)"]
+    if root_inst:
+        out.append("  string root_inst;    // the env to run in: set, or taken "
+                   "from +psslift.root=")
+    out += [
         "",
         f"  function new(string name = \"{seq}\");",
         "    super.new(name);",
@@ -246,32 +250,51 @@ def _host_seq(comp: str) -> List[str]:
         "    return imp;",
         "  endfunction",
         "",
-        "  task body();",
-        "    pssvm_if vm;",
-        f"    {comp}_exp_if root;",
-        "    if (export_name == \"\")",
-        "      void'($value$plusargs(\"psslift.export=%s\", export_name));",
-        "    if (export_name == \"\")",
+        "  // Loads the image and creates the model; not called when `pss` is set.",
+        "  virtual function void new_model();",
+        f"    {imp} imp = new_imp();",
+        "    pssvm_if vm;"]
+    if root_inst:
+        out += [
+            "    uvm_component env;",
+            "    if (root_inst == \"\")",
+            "      void'($value$plusargs(\"psslift.root=%s\", root_inst));",
+            "    if (root_inst == \"\")",
+            f"      root_inst = \"{root_inst}\";",
+            "    env = uvm_root::get().find(root_inst);",
+            "    if (env == null)",
+            "      `uvm_fatal(\"PSSLIFT\", {\"no component at '\", root_inst, "
+            "\"', the env to run the lifted model in (+psslift.root=<path>)\"})",
+            "    imp.set_root(env);"]
+    return out + [
+        "    vm = pss_uvm_load();  // +pssvm.img=",
+        "    if (vm == null) return;",
+        f"    pss = {comp}_rt::create(vm, imp);",
+        "    if (pss == null)",
+        f"      `uvm_fatal(\"PSSLIFT\", {{\"{comp}_rt::create: \", vm.error()}})",
+        "  endfunction",
+        "",
+        "  virtual task body();",
+        "    if (action == \"\")",
+        "      void'($value$plusargs(\"psslift.export=%s\", action));",
+        "    if (action == \"\")",
         "      `uvm_fatal(\"PSSLIFT\", \"no export to run: +psslift.export=<action> "
         "(an action of the lifted model)\")",
         "    if (count == 0 && !$value$plusargs(\"psslift.count=%d\", count))",
         "      count = 1;",
-        "    vm = pssvm::load();",
-        "    if (vm == null)",
-        "      `uvm_fatal(\"PSSLIFT\", \"cannot load the PSS image: "
-        "+pssvm.img=<image.zbc> (see the PSSVM-ERROR above)\")",
-        "    // A failed call is a uvm_error (a fatal a uvm_fatal), id PSSVM.",
-        "    vm.add_listener(pssvm_uvm_listener::get());",
-        f"    root = {comp}_rt::create(vm, new_imp());",
-        "    if (root == null)",
-        f"      `uvm_fatal(\"PSSLIFT\", {{\"{comp}_rt::create: \", vm.error()}})",
-        "    if (vm.find_action(export_name) == null)",
-        "      `uvm_fatal(\"PSSLIFT\", {\"+psslift.export=\", export_name, \": \", "
+        "    if (pss == null)",
+        "      new_model();",
+        "    super.body();",
+        "  endtask",
+        "",
+        "  virtual task run_actions();",
+        "    pssvm_if vm = get_vm();",
+        "    if (vm.find_action(action) == null)",
+        "      `uvm_fatal(\"PSSLIFT\", {\"+psslift.export=\", action, \": \", "
         "vm.error()})",
         "    repeat (count) begin",
-        "      vm.traverse(export_name);",
-        "      ok = vm.status() != 0;",
-        "      if (!ok) break;",
+        "      super.run_actions();",
+        "      if (failures.size() != 0) break;",
         "    end",
         "  endtask",
         "endclass"]
@@ -296,8 +319,8 @@ def host_test(comp: str, base: str = "uvm_test",
             "    phase.raise_objection(this);",
             f"    seq = {seq}::type_id::create(\"psslift_host_seq\");",
             "    seq.start(null);",
-            "    if (!seq.ok)",
-            "      `uvm_error(\"PSSLIFT\", {seq.export_name, \" failed; the PSSVM "
+            "    if (!seq.passed())",
+            "      `uvm_error(\"PSSLIFT\", {seq.action, \" failed; the PSSVM "
             "errors above say where\"})",
             "    phase.drop_objection(this);",
             "  endtask",

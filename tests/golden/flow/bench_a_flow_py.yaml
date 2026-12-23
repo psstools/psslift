@@ -36,7 +36,7 @@ package:
     run: |
       set -e
       cd ${{ srcdir }} && mkdir -p build
-      pssc build --image build/bus_agent_c.zbc --root bus_agent_c --api --export-action '*' bus_agent_c_lift.pss ${{ pss }}
+      pssc build --image build/bus_agent_c.zbc --root bus_agent_c --api --export-action '*' /PSS_UVM/src/pss/pss_uvm_pkg.pss bus_agent_c_lift.pss ${{ pss }}
       pssc sv-api -o build/bus_agent_c_rt_pkg.sv build/bus_agent_c.zbc
   - name: uvm
     uses: hdlsim.vlt.SimLibUVM
@@ -67,6 +67,14 @@ package:
       type: systemVerilogSource
       base: /PSSC_SV
       include: [pssc_reg_pkg.sv, pssvm_pkg.sv, pssvm_uvm_pkg.sv]
+  - name: pss-uvm-pkg
+    desc: The UVM side of PSS, which the glue is built on
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: /PSS_UVM/src/sv
+      include: [pss_uvm_pkg.sv, pss_uvm_pssvm_pkg.sv]
+      incdirs: [/PSS_UVM/src/sv]
   - name: pss-sv
     uses: std.FileSet
     needs: [pss-api]
@@ -82,12 +90,6 @@ package:
       include: [bench_a.sv]
       incdirs: [/BENCH]
       defines: [BENCH_A]
-  - name: psslift-sv
-    uses: std.FileSet
-    with:
-      type: systemVerilogSource
-      base: /PSSLIFT_SV
-      include: [psslift_pkg.sv]
   - name: glue
     uses: std.FileSet
     with:
@@ -97,7 +99,7 @@ package:
       incdirs: [.]
   - name: build
     uses: hdlsim.vlt.SimImage
-    needs: [uvm, pyhdl-if, pss-rt, pssvm, pss-sv, bench-0, psslift-sv, glue]
+    needs: [uvm, pyhdl-if, pss-rt, pssvm, pss-uvm-pkg, pss-sv, bench-0, glue]
     with:
       top: [bench_a_top]
       dpilibs: [/HDL_IF/libpyhdl_if.so]

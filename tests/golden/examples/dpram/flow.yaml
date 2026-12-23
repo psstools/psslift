@@ -36,25 +36,12 @@ package:
     run: |
       set -e
       cd ${{ srcdir }} && mkdir -p build
-      pssc build --image build/dpram_env_c.zbc --root dpram_env_c --api --export-action '*' dpram_env_c_lift.pss ${{ pss }}
+      pssc build --image build/dpram_env_c.zbc --root dpram_env_c --api --export-action '*' <dep> dpram_env_c_lift.pss ${{ pss }}
       pssc sv-api -o build/dpram_env_c_rt_pkg.sv build/dpram_env_c.zbc
   - name: uvm
     uses: hdlsim.vlt.SimLibUVM
-  - name: pyhdl-if
-    uses: std.FileSet
-    with:
-      type: systemVerilogSource
-      base: <dep>
-      include: [pyhdl_if.sv]
-      incdirs: [<dep>]
-  - name: py-env
-    desc: pssc's Python VM and its shim on PYTHONPATH
-    uses: std.SetEnv
-    with:
-      prepend_path:
-        PYTHONPATH: "<dep>:<dep>"
   - name: pss-rt
-    desc: pssc's SV runtime, pyvm over pyhdl-if
+    desc: pssc's SV runtime, the C engine over DPI-C
     uses: std.FileSet
     with:
       type: systemVerilogSource
@@ -67,6 +54,14 @@ package:
       type: systemVerilogSource
       base: <dep>
       include: [pssc_reg_pkg.sv, pssvm_pkg.sv, pssvm_uvm_pkg.sv]
+  - name: pss-uvm-pkg
+    desc: The UVM side of PSS, which the glue is built on
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      base: <dep>
+      include: [pss_uvm_pkg.sv, pss_uvm_pssvm_pkg.sv]
+      incdirs: [<dep>]
   - name: pss-sv
     uses: std.FileSet
     needs: [pss-api]
@@ -87,12 +82,6 @@ package:
       type: systemVerilogSource
       base: <example>/tb
       include: [dpram_if.sv, dpram_tb_pkg.sv, dpram_tb_top.sv]
-  - name: psslift-sv
-    uses: std.FileSet
-    with:
-      type: systemVerilogSource
-      base: <src>/psslift/share/sv
-      include: [psslift_pkg.sv]
   - name: glue
     uses: std.FileSet
     with:
@@ -102,13 +91,13 @@ package:
       incdirs: [.]
   - name: build
     uses: hdlsim.vlt.SimImage
-    needs: [uvm, pyhdl-if, pss-rt, pssvm, pss-sv, bench-0, bench-1, psslift-sv, glue]
+    needs: [uvm, pss-rt, pssvm, pss-uvm-pkg, pss-sv, bench-0, bench-1, glue]
     with:
       top: [dpram_tb_top]
       dpilibs: [<dep>]
   - name: run
     uses: hdlsim.vlt.SimRun
-    needs: [build, py-env]
+    needs: [build]
     with:
       plusargs:
       - "UVM_TESTNAME=${{ test }}"

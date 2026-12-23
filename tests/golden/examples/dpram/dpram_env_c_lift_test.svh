@@ -11,8 +11,8 @@ class dpram_env_c_lift_test extends dpram_tb_pkg::dpram_base_test;
     phase.raise_objection(this);
     seq = dpram_env_c_lift_host_seq::type_id::create("psslift_host_seq");
     seq.start(null);
-    if (!seq.ok)
-      `uvm_error("PSSLIFT", {seq.export_name, " failed; the PSSVM errors above say where"})
+    if (!seq.passed())
+      `uvm_error("PSSLIFT", {seq.action, " failed; the PSSVM errors above say where"})
     phase.drop_objection(this);
   endtask
 endclass

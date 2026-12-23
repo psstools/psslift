@@ -2,13 +2,12 @@
 package bus_agent_c_lift_glue_pkg;
   import uvm_pkg::*;
   `include "uvm_macros.svh"
-  import pssc_reg_pkg::*;
   import pssvm_pkg::*;
-  import pssvm_uvm_pkg::*;
-  import psslift_pkg::*;
+  import pss_uvm_pkg::*;
+  import pss_uvm_pssvm_pkg::*;
   import bus_agent_c_rt_pkg::*;
 
-  class bus_agent_c_lift_imp extends bus_agent_c_imp_base #(uvm_object);
+  class bus_agent_c_lift_imp extends pss_uvm_imp #(bus_agent_c_imp_base #(uvm_object));
     protected bench_a::read_seq psslift_read_seq__last;
     protected bit psslift_types_seq__t_bit;
     protected bit [7:0] psslift_types_seq__t_bits;
@@ -35,7 +34,7 @@ package bus_agent_c_lift_glue_pkg;
       bench_a::bus_sequencer seqr;
       bench_a::burst_write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(bench_a::bus_sequencer)::at(inst);
+      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(pss_uvm_find_s(inst));
       seq = bench_a::burst_write_seq::type_id::create({"psslift_", inst, "_burst_write_seq"});
       if (!seq.randomize() with {
             base_addr == local::base_addr;
@@ -51,7 +50,7 @@ package bus_agent_c_lift_glue_pkg;
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(inst);
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(pss_uvm_find_s(inst));
       seq = bench_a::read_seq::type_id::create({"psslift_", inst, "_read_seq"});
       if (!seq.randomize() with {
             addr == local::addr;
@@ -94,7 +93,7 @@ package bus_agent_c_lift_glue_pkg;
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::types_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(inst);
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(pss_uvm_find_s(inst));
       seq = bench_a::types_seq::type_id::create({"psslift_", inst, "_types_seq"});
       // t_wide: not passed (wider than 64 bits); randomize picks it
       if (!seq.randomize() with {
@@ -131,7 +130,7 @@ package bus_agent_c_lift_glue_pkg;
       bench_a::bus_sequencer seqr;
       bench_a::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = psslift_find #(bench_a::bus_sequencer)::at(inst);
+      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(pss_uvm_find_s(inst));
       seq = bench_a::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
       if (!seq.randomize() with {
             base_addr == local::base_addr;
@@ -142,48 +141,15 @@ package bus_agent_c_lift_glue_pkg;
       seq_base = seq;
       seq_base.start(seqr);
     endtask
-
-    virtual task read8(addr_handle_t addr, output bit [7:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("read8 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task read16(addr_handle_t addr, output bit [15:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("read16 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task read32(addr_handle_t addr, output bit [31:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("read32 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task read64(addr_handle_t addr, output bit [63:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("read64 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task write8(addr_handle_t addr, bit [7:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("write8 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task write16(addr_handle_t addr, bit [15:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("write16 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task write32(addr_handle_t addr, bit [31:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("write32 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
-
-    virtual task write64(addr_handle_t addr, bit [63:0] data);
-      `uvm_fatal("PSSLIFT", $sformatf("write64 of 'h%0h: the lifted model has no memory accesses yet (psslift design 7.1.1)", addr))
-    endtask
   endclass
 
   // Runs one export of the lifted model (+psslift.export=<action>) on
   // the image +pssvm.img=<image.zbc>, count times (+psslift.count=,
-  // default 1); start it with a null sequencer.
-  class bus_agent_c_lift_host_seq extends uvm_sequence #(uvm_sequence_item);
+  // default 1); start it with a null sequencer. passed() is the verdict.
+  class bus_agent_c_lift_host_seq extends pss_uvm_host_seq #(bus_agent_c_exp_if);
     `uvm_object_utils(bus_agent_c_lift_host_seq)
-    string export_name;  // set, or taken from +psslift.export=
+    // `action`, the export to run: set, or taken from +psslift.export=
     int unsigned count;  // set, or taken from +psslift.count= (default 1)
-    bit    ok;           // the VM's status after the last run
 
     function new(string name = "bus_agent_c_lift_host_seq");
       super.new(name);
@@ -195,29 +161,36 @@ package bus_agent_c_lift_glue_pkg;
       return imp;
     endfunction
 
-    task body();
+    // Loads the image and creates the model; not called when `pss` is set.
+    virtual function void new_model();
+      bus_agent_c_lift_imp imp = new_imp();
       pssvm_if vm;
-      bus_agent_c_exp_if root;
-      if (export_name == "")
-        void'($value$plusargs("psslift.export=%s", export_name));
-      if (export_name == "")
+      vm = pss_uvm_load();  // +pssvm.img=
+      if (vm == null) return;
+      pss = bus_agent_c_rt::create(vm, imp);
+      if (pss == null)
+        `uvm_fatal("PSSLIFT", {"bus_agent_c_rt::create: ", vm.error()})
+    endfunction
+
+    virtual task body();
+      if (action == "")
+        void'($value$plusargs("psslift.export=%s", action));
+      if (action == "")
         `uvm_fatal("PSSLIFT", "no export to run: +psslift.export=<action> (an action of the lifted model)")
       if (count == 0 && !$value$plusargs("psslift.count=%d", count))
         count = 1;
-      vm = pssvm::load();
-      if (vm == null)
-        `uvm_fatal("PSSLIFT", "cannot load the PSS image: +pssvm.img=<image.zbc> (see the PSSVM-ERROR above)")
-      // A failed call is a uvm_error (a fatal a uvm_fatal), id PSSVM.
-      vm.add_listener(pssvm_uvm_listener::get());
-      root = bus_agent_c_rt::create(vm, new_imp());
-      if (root == null)
-        `uvm_fatal("PSSLIFT", {"bus_agent_c_rt::create: ", vm.error()})
-      if (vm.find_action(export_name) == null)
-        `uvm_fatal("PSSLIFT", {"+psslift.export=", export_name, ": ", vm.error()})
+      if (pss == null)
+        new_model();
+      super.body();
+    endtask
+
+    virtual task run_actions();
+      pssvm_if vm = get_vm();
+      if (vm.find_action(action) == null)
+        `uvm_fatal("PSSLIFT", {"+psslift.export=", action, ": ", vm.error()})
       repeat (count) begin
-        vm.traverse(export_name);
-        ok = vm.status() != 0;
-        if (!ok) break;
+        super.run_actions();
+        if (failures.size() != 0) break;
       end
     endtask
   endclass

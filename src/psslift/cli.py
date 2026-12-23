@@ -10,7 +10,6 @@ import argparse
 import os
 import subprocess
 import sys
-from pathlib import Path
 from typing import List, Mapping, Optional, Sequence, Tuple
 
 from .__version__ import version
@@ -21,9 +20,6 @@ NOT_IMPLEMENTED = 2
 #: Exit status when the bench does not elaborate, the config is bad, or
 #: ``--strict`` finds rows to answer.
 FAILED = 1
-
-#: The directory of ``psslift_pkg.sv``.
-SHARE_SV = Path(__file__).resolve().parent / "share" / "sv"
 
 
 def _add_env_arg(p: argparse.ArgumentParser) -> None:
@@ -81,9 +77,14 @@ def _parser() -> argparse.ArgumentParser:
                           "declaring --test-base)")
     uvm.add_argument("--sim", metavar="SIM", default="vlt",
                      help="the dv-flow hdlsim simulator for flow.yaml (default: vlt)")
-    uvm.add_argument("--engine", choices=("py", "c"), default="py",
-                     help="the PSS engine in the simulation: py (pyvm over "
-                          "pyhdl-if, the default) or c (the C engine)")
+    uvm.add_argument("--engine", choices=("c", "py"), default="c",
+                     help="the PSS engine in the simulation: c (the C engine, "
+                          "the default) or py (pyvm over pyhdl-if, which "
+                          "cannot run all of pss-uvm-pkg)")
+    uvm.add_argument("--pss-uvm", metavar="DIR",
+                     help="the pss-uvm-pkg source tree flow.yaml compiles "
+                          "(default: $PSS_UVM, else packages/pss-uvm-pkg here "
+                          "or in a directory above)")
     uvm.add_argument("--strict", action="store_true",
                      help="exit 1 when the report has a constraint or body "
                           "row to answer")
@@ -208,7 +209,8 @@ def _uvm(args: argparse.Namespace) -> int:
         homes = {}
     _write(out, f"{comp}_lift.pss", pss_writer.write(pss))
     _write(out, f"{comp}_lift_glue_pkg.sv",
-           sv_writer.glue(seqs, lift, comp, header, seqrs, args.root_inst))
+           sv_writer.glue(seqs, lift, comp, header, seqrs,
+                          args.root_inst if args.env else ""))
     _write(out, f"{comp}_lift_test.svh",
            sv_writer.host_test(comp, args.test_base, header))
     _write(out, f"{comp}_lift_test_pkg.sv",
@@ -223,14 +225,17 @@ def _uvm(args: argparse.Namespace) -> int:
               "(pass --top)", file=sys.stderr)
     else:
         try:
+            pss_uvm = flow_writer.pss_uvm_dir(args.pss_uvm)
             paths = flow_writer.pssc_paths(engine=args.engine)
+        except FileNotFoundError as e:
+            print(f"psslift uvm: no flow.yaml: {e}", file=sys.stderr)
         except (OSError, subprocess.CalledProcessError) as e:
             print(f"psslift uvm: no flow.yaml: pssc did not name its "
                   f"runtime ({e})", file=sys.stderr)
         else:
             bench = [os.path.abspath(f) for f in fe.inputs.files]
             _write(out, "flow.yaml", flow_writer.flow(
-                comp, bench, top, paths, str(SHARE_SV),
+                comp, bench, top, paths, pss_uvm,
                 incdirs=[os.path.abspath(d) for d in fe.inputs.incdirs],
                 defines=fe.inputs.defines,
                 export=_export(args.export, dict(lift.classes),

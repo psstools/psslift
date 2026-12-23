@@ -74,7 +74,7 @@ def bench_a_flow():
                                   "/PSSC_SV", "/PSSC_LIB/libpssvm.so")
     return flow_writer.flow(
         "bus_agent_c", ["/BENCH/bench_a.sv"], ["bench_a_top"], paths,
-        "/PSSLIFT_SV", incdirs=["/BENCH"], defines=["BENCH_A"],
+        "/PSS_UVM", incdirs=["/BENCH"], defines=["BENCH_A"],
         export="bus_agent_c::write_seq_a", header=HEADER)
 
 
@@ -86,7 +86,7 @@ def bench_a_flow_py():
                                   "/HDL_IF/share/dpi", "/PSSC_SRC:/PSSC_PY")
     return flow_writer.flow(
         "bus_agent_c", ["/BENCH/bench_a.sv"], ["bench_a_top"], paths,
-        "/PSSLIFT_SV", incdirs=["/BENCH"], defines=["BENCH_A"],
+        "/PSS_UVM", incdirs=["/BENCH"], defines=["BENCH_A"],
         export="bus_agent_c::write_seq_a", header=HEADER)
 
 

@@ -84,7 +84,7 @@ def test_builds_and_starts(run_log):
     assert "Running test bench_a_env_c_lift_test" in run_log
 
 
-# These run on the default engine, pyvm (pyhdl-if).
+# These run on the default engine, pssc's C engine.
 def test_drives_items(run_log):
     assert "UVM_FATAL :    0" in run_log and "UVM_ERROR :    0" in run_log
     assert f"{COUNT} items driven" in run_log
@@ -170,16 +170,16 @@ def test_steered_to_one_agent(tmp_path, agent, other):
     assert "UVM_ERROR :    0" in log
 
 
-# +psslift.root= (flow param root) looks each sequencer up under another env
-# instance than the lifted uvm_test_top.env; Bench A has no second env, so
-# the run must stop at the moved path.
+# +psslift.root= (flow param root) runs the model in another env instance than
+# the lifted uvm_test_top.env; Bench A has no second env, so the run must stop
+# at the path given.
 def test_root_override_moves_the_lookup(tmp_path):
     env = _lift(tmp_path, "bus_agent_c::write_seq_a")
     with open(tmp_path / "bench_a_env_c_lift.pss", "a") as f:
         f.write(STEER.format(agent="agent2"))
     log = _run(tmp_path, env, export="bench_a_env_c::steer_a",
                root="uvm_test_top.other")
-    assert "no component at 'uvm_test_top.other.agent2.seqr'" in log
+    assert "no component at 'uvm_test_top.other'" in log
     assert "[BUS_ITEM]" not in log
 
 

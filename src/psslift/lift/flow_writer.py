@@ -5,11 +5,12 @@ command sequence (pssc ``examples/fw_wb_dma_uvm``) for the lifted model:
 
 1. ``pss-api``: ``pssc build --image`` of ``<comp>_lift.pss`` with every
    action exported, then ``pssc sv-api`` for its typed SV package, both into
-   ``build/`` beside the flow; ``-D pss=...`` adds PSS files (a scenario
+   ``build/`` beside the flow. pss-uvm-pkg's PSS package is compiled with
+   the model, so a scenario can import it; ``-D pss=...`` adds PSS files (a scenario
    written against the lifted actions).
-2. The SV runtime (by default pyvm, pssc's Python VM, over pyhdl-if; or
-   pssc's C engine over DPI-C, so no Python in the simulator), the sv-api
-   package, the user's bench, ``psslift_pkg``, the
+2. The SV runtime (by default pssc's C engine over DPI-C, so no Python in the
+   simulator; or pyvm, pssc's Python VM, over pyhdl-if), pss-uvm-pkg, the
+   sv-api package, the user's bench, the
    glue and ``<comp>_lift_test_pkg``, compiled into one image by the chosen
    simulator (Verilator by default) with UVM.
 3. ``run``: ``+UVM_TESTNAME=`` (``-D test=...``, default
@@ -19,7 +20,8 @@ command sequence (pssc ``examples/fw_wb_dma_uvm``) for the lifted model:
    ``-D root=``).
 
 Runtime paths come from ``pssc sv-pssvm-path`` (``pssc_paths``) when psslift
-runs, so the flow names the pssc it was lifted with.
+runs, so the flow names the pssc it was lifted with. pss-uvm-pkg is a source
+tree, found by ``pss_uvm_dir``.
 """
 from __future__ import annotations
 
@@ -27,7 +29,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from typing import List, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -41,10 +43,15 @@ class PsscPaths:
     hdl_if_dpi: str = ""  #: py: pyhdl-if's share/dpi (pyhdl_if.sv)
     pythonpath: str = ""  #: py: the PYTHONPATH the simulation needs
 
-ENGINES = ("py", "c")
+
+ENGINES = ("c", "py")
+
+#: The environment variable that names the pss-uvm-pkg source tree.
+PSS_UVM_ENV = "PSS_UVM"
+_PSS_UVM_PSS = os.path.join("src", "pss", "pss_uvm_pkg.pss")
 
 
-def pssc_paths(python: str = sys.executable, engine: str = "py") -> PsscPaths:
+def pssc_paths(python: str = sys.executable, engine: str = "c") -> PsscPaths:
     """Ask the installed pssc (``pssc sv-pssvm-path``) for the runtime of
     *engine*; for ``py`` also ask pyhdl-if (``python -m hdl_if``)."""
     def ask(mod: str, *opt: str) -> str:
@@ -59,6 +66,35 @@ def pssc_paths(python: str = sys.executable, engine: str = "py") -> PsscPaths:
     return PsscPaths(rt, inc, sv, ask("hdl_if", "libs").splitlines()[0],
                      "py", os.path.join(ask("hdl_if", "share"), "dpi"),
                      ask("pssc", "sv-pssvm-path", "--py"))
+
+
+def pss_uvm_dir(option: Optional[str] = None,
+                cwd: Optional[str] = None) -> str:
+    """The pss-uvm-pkg source tree: *option* (``--pss-uvm``), else
+    ``$PSS_UVM``, else ``packages/pss-uvm-pkg`` (where ivpm puts it) in *cwd*
+    or a directory above it, else in the checkout psslift runs from.
+    ``FileNotFoundError`` says what to set when there is none."""
+    base = os.path.abspath(cwd or os.getcwd())
+    for given, what in ((option, "--pss-uvm"),
+                        (os.environ.get(PSS_UVM_ENV), f"${PSS_UVM_ENV}")):
+        if given:
+            d = os.path.normpath(os.path.join(base, given))
+            if not os.path.isfile(os.path.join(d, _PSS_UVM_PSS)):
+                raise FileNotFoundError(
+                    f"{what} names {d}, which has no {_PSS_UVM_PSS}")
+            return d
+    dirs = [base]
+    while os.path.dirname(dirs[-1]) != dirs[-1]:
+        dirs.append(os.path.dirname(dirs[-1]))
+    dirs.append(os.path.normpath(os.path.join(
+        os.path.dirname(os.path.realpath(__file__)), "..", "..", "..")))
+    for d in dirs:
+        d = os.path.join(d, "packages", "pss-uvm-pkg")
+        if os.path.isfile(os.path.join(d, _PSS_UVM_PSS)):
+            return d
+    raise FileNotFoundError(
+        f"pss-uvm-pkg not found: name its source tree with --pss-uvm or "
+        f"${PSS_UVM_ENV}")
 
 
 def _runs(files: Sequence[str]) -> List[Tuple[str, List[str]]]:
@@ -97,13 +133,13 @@ def _py_rt(paths: PsscPaths) -> List[str]:
 
 
 def flow(comp: str, bench: Sequence[str], top: Sequence[str],
-         paths: PsscPaths, share_sv: str, incdirs: Sequence[str] = (),
+         paths: PsscPaths, pss_uvm: str, incdirs: Sequence[str] = (),
          defines: Sequence[str] = (), export: str = "",
          sim: str = "vlt", header: Tuple[str, ...] = ()) -> str:
     """``flow.yaml`` for the outputs of a lift of *comp*, in the directory
     that holds them. *bench* is the user's source files in compile order,
-    *top* the bench's top modules, *share_sv* the directory of
-    ``psslift_pkg.sv``."""
+    *top* the bench's top modules, *pss_uvm* the pss-uvm-pkg source tree
+    (``pss_uvm_dir``)."""
     zbc, api = f"build/{comp}.zbc", f"build/{comp}_rt_pkg.sv"
     rt_dir, rt_name = os.path.split(paths.rt_bc)
     out = [f"# {h}" for h in header]
@@ -146,7 +182,8 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             "      set -e",
             "      cd ${{ srcdir }} && mkdir -p build",
             f"      pssc build --image {zbc} --root {comp} --api "
-            f"--export-action '*' {comp}_lift.pss ${{{{ pss }}}}",
+            f"--export-action '*' {pss_uvm}/src/pss/pss_uvm_pkg.pss "
+            f"{comp}_lift.pss ${{{{ pss }}}}",
             f"      pssc sv-api -o {api} {zbc}",
             "  - name: uvm",
             f"    uses: hdlsim.{sim}.SimLibUVM",
@@ -167,6 +204,14 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             "      type: systemVerilogSource",
             f"      base: {paths.pssvm_dir}",
             "      include: [pssc_reg_pkg.sv, pssvm_pkg.sv, pssvm_uvm_pkg.sv]",
+            "  - name: pss-uvm-pkg",
+            "    desc: The UVM side of PSS, which the glue is built on",
+            "    uses: std.FileSet",
+            "    with:",
+            "      type: systemVerilogSource",
+            f"      base: {pss_uvm}/src/sv",
+            "      include: [pss_uvm_pkg.sv, pss_uvm_pssvm_pkg.sv]",
+            f"      incdirs: [{pss_uvm}/src/sv]",
             "  - name: pss-sv",
             "    uses: std.FileSet",
             "    needs: [pss-api]",
@@ -188,13 +233,7 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             out.append(f"      incdirs: {_list(incdirs)}")
         if k == 0 and defines:
             out.append(f"      defines: {_list(defines)}")
-    out += ["  - name: psslift-sv",
-            "    uses: std.FileSet",
-            "    with:",
-            "      type: systemVerilogSource",
-            f"      base: {share_sv}",
-            "      include: [psslift_pkg.sv]",
-            "  - name: glue",
+    out += ["  - name: glue",
             "    uses: std.FileSet",
             "    with:",
             "      type: systemVerilogSource",
@@ -204,8 +243,9 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             "  - name: build",
             f"    uses: hdlsim.{sim}.SimImage",
             "    needs: " + _list(["uvm", *(["pyhdl-if"] if paths.engine == "py"
-                                           else []), "pss-rt", "pssvm", "pss-sv",
-                                  *bench_tasks, "psslift-sv", "glue"]),
+                                           else []), "pss-rt", "pssvm",
+                                  "pss-uvm-pkg", "pss-sv", *bench_tasks,
+                                  "glue"]),
             "    with:",
             f"      top: {_list(top)}",
             f"      dpilibs: [{paths.lib}]",
