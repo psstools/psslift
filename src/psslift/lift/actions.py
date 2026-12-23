@@ -20,8 +20,10 @@ actions, imports and type declarations for them:
   ``do <action> [with {...}]`` (``to_activity``); no import or exec. Its
   started classes lift with it.
 - A concrete action calls ``psslift_<cls>(component_h, <lifted rand fields in
-  declaration order>)``, then ``psslift_<cls>_get_<f>()`` for each output of
-  a scalar type (sv-api returns one 64-bit word per call). ``component_h`` is
+  declaration order>)``. When the sequence has outputs of a scalar type, that
+  call returns an id of this run (``psslift_seq``), and
+  ``psslift_<cls>_get_<f>(psslift_seq)`` reads each one (sv-api returns one
+  64-bit word per call); the id keeps parallel runs apart. ``component_h`` is
   the handle pss-uvm-pkg's ``uvm_component_c`` holds of the UVM component.
 - Import parameters are scalars of at most 64 bits, as sv-api passes them
   (and PSS function parameters cannot be arrays): a fixed array passes one
@@ -31,8 +33,9 @@ actions, imports and type declarations for them:
 - Imports are at file scope (pssc does not take an import inside a
   component), and one call passes at most 16 arguments (pssc's bytecode
   limit): when ``component_h`` and the parameters do not fit, the leading ones go
-  first through ``psslift_<cls>_args<k>(...)`` calls of 16 each, and the
-  last call starts the sequence.
+  first through ``psslift_<cls>_args<k>(...)`` calls. The first returns an id
+  of this set of values (``psslift_args``), which the later ones and the
+  call that starts the sequence take.
 - Residual locations print relative to *root* when given.
 
 This module is pure: it reads the model and builds ``ir``; it never sees
@@ -46,7 +49,7 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.lift import ir
-from psslift.model import BodyClass, ConstraintBlock, SeqClass, Start
+from psslift.model import BodyClass, ConstraintBlock, Field, SeqClass, Start
 
 #: pss-uvm-pkg's PSS package, the base of every lifted component in it, and
 #: that base's handle of the UVM component.
@@ -56,6 +59,15 @@ HANDLE = "component_h"
 
 #: Most arguments pssc passes to one platform call.
 MAX_ARGS = 16
+
+#: The exec-body variables, and import parameters, with the id of a set of
+#: values sent ahead and of a run whose outputs are read back.
+ARGS_ID = "psslift_args"
+SEQ_ID = "psslift_seq"
+
+#: Names the generated task has itself (``status`` is sv-api's name for a
+#: result); a parameter for a field of that name gets a ``_`` after it.
+_TAKEN = {HANDLE, ARGS_ID, SEQ_ID, "status", "seq", "seqr", "seq_base"}
 
 #: Output types one sv-api import can return.
 _SCALAR = (ir.Bit, ir.Int, ir.Bool, ir.EnumRef)
@@ -105,8 +117,9 @@ Arg = Tuple[str, ir.Type, ir.Expr]
 @dataclass(frozen=True)
 class ImportArgs:
     """How a concrete sequence's rand fields reach SV: ``chunks`` go first
-    through ``psslift_<cls>_args<k>`` calls, ``last`` with the handle in the
-    ``psslift_<cls>`` call; ``unpassed`` names the fields too wide to pass."""
+    through ``psslift_<cls>_args<k>`` calls (from the second on with the id the
+    first returned), ``last`` with the handle, and that id if there are
+    chunks, in the ``psslift_<cls>`` call; ``unpassed`` names the fields too wide to pass."""
     chunks: Tuple[Tuple[Arg, ...], ...]
     last: Tuple[Arg, ...]
     unpassed: Tuple[str, ...] = ()
@@ -124,14 +137,20 @@ def import_args(s: SeqClass, decls: Mapping[str, object]) -> ImportArgs:
         if parts is None:
             wide.append(f.name)
         else:
-            flat += parts
-    n_pre = max(0, len(flat) - (MAX_ARGS - 1))
-    n_pre = -(-n_pre // MAX_ARGS) * MAX_ARGS
-    return ImportArgs(
-        chunks=tuple(tuple(flat[k:k + MAX_ARGS])
-                     for k in range(0, n_pre, MAX_ARGS)),
-        last=tuple(flat[n_pre:]),
-        unpassed=tuple(wide))
+            flat += [(f"{n}_" if n in _TAKEN else n, t, e)
+                     for n, t, e in parts]
+    chunks: List[Tuple[Arg, ...]] = []
+    while len(flat) > MAX_ARGS - (2 if chunks else 1):  # the handle, the id
+        n = MAX_ARGS - (1 if chunks else 0)
+        chunks.append(tuple(flat[:n]))
+        flat = flat[n:]
+    return ImportArgs(chunks=tuple(chunks), last=tuple(flat),
+                      unpassed=tuple(wide))
+
+
+def scalar_outputs(s: SeqClass) -> List[Field]:
+    """The outputs of *s* that a getter can return."""
+    return [f for f in s.outputs if isinstance(f.pss_type, _SCALAR)]
 
 
 def lift_actions(seqs: Sequence[SeqClass], *,
@@ -164,7 +183,7 @@ def lift_actions(seqs: Sequence[SeqClass], *,
         concrete = s.body is BodyClass.LEAF or compound
         rand = [f for f in s.rand_fields
                 if f.pss_type is not None and not f.disabled]
-        outs = [f for f in s.outputs if isinstance(f.pss_type, _SCALAR)]
+        outs = scalar_outputs(s)
         for f in rand + outs:
             for d in f.pss_decls:
                 decls.setdefault(d.name, d)
@@ -185,26 +204,39 @@ def lift_actions(seqs: Sequence[SeqClass], *,
             plan = import_args(s, decls)
             unpassed += [(s.cls, f, _WIDE) for f in plan.unpassed]
             stmts: List[ir.Stmt] = []
+            args_id = (ir.Param(ARGS_ID, ir.Chandle()),)
             for k, chunk in enumerate(plan.chunks):
                 name = f"{import_name(s.cls)}_args{k}"
-                imports.append(ir.Import(name, tuple(
-                    ir.Param(n, t) for n, t, _ in chunk)))
-                stmts.append(ir.CallStmt(ir.Call(
-                    name, tuple(e for _, _, e in chunk))))
-            last = plan.last
-            params = (ir.Param(HANDLE, ir.Chandle()),) + tuple(
-                ir.Param(n, t) for n, t, _ in last)
-            imports.append(ir.Import(import_name(s.cls), params))
+                params = tuple(ir.Param(n, t) for n, t, _ in chunk)
+                values = tuple(e for _, _, e in chunk)
+                if k == 0:
+                    imports.append(ir.Import(name, params, ret=ir.Chandle()))
+                    stmts.append(ir.Local(ARGS_ID, ir.Chandle(),
+                                          ir.Call(name, values)))
+                else:
+                    imports.append(ir.Import(name, args_id + params))
+                    stmts.append(ir.CallStmt(ir.Call(
+                        name, (ir.Ref(ARGS_ID),) + values)))
             path = seqr_path(s, by_name, sequencers)
-            stmts.append(ir.CallStmt(ir.Call(
-                import_name(s.cls),
-                (handle if path is None else
-                 ir.Call("pss_uvm_find", (ir.StrLit(path),)),)
-                + tuple(e for _, _, e in last))))
+            params = (ir.Param(HANDLE, ir.Chandle()),)
+            values = (handle if path is None else
+                      ir.Call("pss_uvm_find", (ir.StrLit(path),)),)
+            if plan.chunks:
+                params += args_id
+                values += (ir.Ref(ARGS_ID),)
+            params += tuple(ir.Param(n, t) for n, t, _ in plan.last)
+            start = ir.Call(import_name(s.cls),
+                            values + tuple(e for _, _, e in plan.last))
+            imports.append(ir.Import(import_name(s.cls), params,
+                                     ret=ir.Chandle() if outs else None))
+            stmts.append(ir.Local(SEQ_ID, ir.Chandle(), start) if outs
+                         else ir.CallStmt(start))
             for f in outs:
                 g = getter_name(s.cls, f.name)
-                imports.append(ir.Import(g, ret=f.pss_type))
-                stmts.append(ir.Assign(ir.Ref(f.name), ir.Call(g)))
+                imports.append(ir.Import(g, (ir.Param(SEQ_ID, ir.Chandle()),),
+                                         ret=f.pss_type))
+                stmts.append(ir.Assign(ir.Ref(f.name),
+                                       ir.Call(g, (ir.Ref(SEQ_ID),))))
             execs = (ir.Exec("body", tuple(stmts)),)
         actions.append(ir.Action(
             action_name(s.cls, renames),

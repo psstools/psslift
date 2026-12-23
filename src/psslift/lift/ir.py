@@ -283,7 +283,15 @@ class Assign:
     rhs: Expr
 
 
-Stmt = Union[CallStmt, Assign, Comment]
+@dataclass(frozen=True)
+class Local:
+    """``type name = init;``: a variable of the exec body."""
+    name: str
+    type: Type
+    init: Expr
+
+
+Stmt = Union[CallStmt, Assign, Local, Comment]
 
 
 @dataclass(frozen=True)

@@ -313,6 +313,8 @@ def _stmt(s: ir.Stmt) -> str:
         return expr_text(s.call) + ";"
     if isinstance(s, ir.Assign):
         return f"{expr_text(s.lhs)} = {expr_text(s.rhs)};"
+    if isinstance(s, ir.Local):
+        return f"{type_text(s.type)} {s.name} = {expr_text(s.init)};"
     if isinstance(s, ir.Comment):
         return f"// {s.text}"
     raise TypeError(f"not a PSS IR statement: {s!r}")

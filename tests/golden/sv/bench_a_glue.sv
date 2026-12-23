@@ -8,23 +8,27 @@ package bus_agent_c_lift_glue_pkg;
   import bus_agent_c_rt_pkg::*;
 
   class bus_agent_c_lift_imp extends pss_uvm_imp #(bus_agent_c_imp_base #(uvm_object));
-    protected bench_a::read_seq psslift_read_seq__last;
-    protected bit psslift_types_seq__t_bit;
-    protected bit [7:0] psslift_types_seq__t_bits;
-    protected bit [7:0] psslift_types_seq__t_ubyte;
-    protected bit [63:0] psslift_types_seq__t_ulong;
-    protected bit [7:0] psslift_types_seq__t_alias;
-    protected bit signed [11:0] psslift_types_seq__t_sbits;
-    protected bit signed [7:0] psslift_types_seq__t_byte;
-    protected bit signed [15:0] psslift_types_seq__t_short;
-    protected bit signed [63:0] psslift_types_seq__t_long;
-    protected bit [3:0] psslift_types_seq__t_logic;
-    protected bit psslift_types_seq__t_reg;
-    protected int psslift_types_seq__t_integer;
-    protected int psslift_types_seq__t_int;
-    protected op_e psslift_types_seq__t_enum;
-    protected speed_e psslift_types_seq__t_cenum;
-    protected bit [3:0] psslift_types_seq__t_struct_lo;
+    protected bit [63:0] psslift_id;  // the last id given out
+    protected bench_a::read_seq psslift_read_seq__runs[bit [63:0]];
+    typedef struct {
+      bit t_bit;
+      bit [7:0] t_bits;
+      bit [7:0] t_ubyte;
+      bit [63:0] t_ulong;
+      bit [7:0] t_alias;
+      bit signed [11:0] t_sbits;
+      bit signed [7:0] t_byte;
+      bit signed [15:0] t_short;
+      bit signed [63:0] t_long;
+      bit [3:0] t_logic;
+      bit t_reg;
+      int t_integer;
+      int t_int;
+      op_e t_enum;
+      speed_e t_cenum;
+      bit [3:0] t_struct_lo;
+    } psslift_types_seq__args_t;
+    protected psslift_types_seq__args_t psslift_types_seq__args[bit [63:0]];
 
     function new(string name = "");
       super.new(name);
@@ -47,10 +51,11 @@ package bus_agent_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_read_seq(input bit [63:0] component_h, input bit [31:0] addr);
+    virtual task psslift_read_seq(output bit [63:0] status, input bit [63:0] component_h, input bit [31:0] addr);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
+      status = 0;
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "", "read_seq"));
       if (seqr == null) return;  // the fatal is out; $finish may return
       seq = bench_a::read_seq::type_id::create({"psslift_", seqr.get_full_name(), "_read_seq"});
@@ -60,62 +65,72 @@ package bus_agent_c_lift_glue_pkg;
         `uvm_error("PSSLIFT", $sformatf("a constraint of read_seq refused the PSS values (addr='h%0h); see lift-report.md", addr))
       seq_base = seq;
       seq_base.start(seqr);
-      psslift_read_seq__last = seq;
+      status = ++psslift_id;
+      psslift_read_seq__runs[status] = seq;
     endtask
 
-    virtual task psslift_read_seq_get_rdata(output bit [31:0] status);
-      if (psslift_read_seq__last == null) begin
-        `uvm_error("PSSLIFT", "psslift_read_seq_get_rdata before any read_seq ran")
+    virtual task psslift_read_seq_get_rdata(output bit [31:0] status, input bit [63:0] psslift_seq);
+      if (!psslift_read_seq__runs.exists(psslift_seq)) begin
+        `uvm_error("PSSLIFT", "psslift_read_seq_get_rdata: no read_seq to read with this psslift_seq")
         status = 0;
         return;
       end
-      status = psslift_read_seq__last.rdata;
+      status = psslift_read_seq__runs[psslift_seq].rdata;
+      psslift_read_seq__runs.delete(psslift_seq);  // the last output
     endtask
 
-    virtual task psslift_types_seq_args0(input bit t_bit, input bit [7:0] t_bits, input bit [7:0] t_ubyte, input bit [63:0] t_ulong, input bit [7:0] t_alias, input bit signed [11:0] t_sbits, input bit signed [7:0] t_byte, input bit signed [15:0] t_short, input bit signed [63:0] t_long, input bit [3:0] t_logic, input bit t_reg, input int t_integer, input int t_int, input op_e t_enum, input speed_e t_cenum, input bit [3:0] t_struct_lo);
-      psslift_types_seq__t_bit = t_bit;
-      psslift_types_seq__t_bits = t_bits;
-      psslift_types_seq__t_ubyte = t_ubyte;
-      psslift_types_seq__t_ulong = t_ulong;
-      psslift_types_seq__t_alias = t_alias;
-      psslift_types_seq__t_sbits = t_sbits;
-      psslift_types_seq__t_byte = t_byte;
-      psslift_types_seq__t_short = t_short;
-      psslift_types_seq__t_long = t_long;
-      psslift_types_seq__t_logic = t_logic;
-      psslift_types_seq__t_reg = t_reg;
-      psslift_types_seq__t_integer = t_integer;
-      psslift_types_seq__t_int = t_int;
-      psslift_types_seq__t_enum = t_enum;
-      psslift_types_seq__t_cenum = t_cenum;
-      psslift_types_seq__t_struct_lo = t_struct_lo;
+    virtual task psslift_types_seq_args0(output bit [63:0] status, input bit t_bit, input bit [7:0] t_bits, input bit [7:0] t_ubyte, input bit [63:0] t_ulong, input bit [7:0] t_alias, input bit signed [11:0] t_sbits, input bit signed [7:0] t_byte, input bit signed [15:0] t_short, input bit signed [63:0] t_long, input bit [3:0] t_logic, input bit t_reg, input int t_integer, input int t_int, input op_e t_enum, input speed_e t_cenum, input bit [3:0] t_struct_lo);
+      status = ++psslift_id;
+      psslift_types_seq__args[status].t_bit = t_bit;
+      psslift_types_seq__args[status].t_bits = t_bits;
+      psslift_types_seq__args[status].t_ubyte = t_ubyte;
+      psslift_types_seq__args[status].t_ulong = t_ulong;
+      psslift_types_seq__args[status].t_alias = t_alias;
+      psslift_types_seq__args[status].t_sbits = t_sbits;
+      psslift_types_seq__args[status].t_byte = t_byte;
+      psslift_types_seq__args[status].t_short = t_short;
+      psslift_types_seq__args[status].t_long = t_long;
+      psslift_types_seq__args[status].t_logic = t_logic;
+      psslift_types_seq__args[status].t_reg = t_reg;
+      psslift_types_seq__args[status].t_integer = t_integer;
+      psslift_types_seq__args[status].t_int = t_int;
+      psslift_types_seq__args[status].t_enum = t_enum;
+      psslift_types_seq__args[status].t_cenum = t_cenum;
+      psslift_types_seq__args[status].t_struct_lo = t_struct_lo;
     endtask
 
-    virtual task psslift_types_seq(input bit [63:0] component_h, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1);
+    virtual task psslift_types_seq(input bit [63:0] component_h, input bit [63:0] psslift_args, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::types_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
+      psslift_types_seq__args_t psslift_sent;
+      if (!psslift_types_seq__args.exists(psslift_args)) begin
+        `uvm_error("PSSLIFT", "psslift_types_seq: no values were sent with this psslift_args")
+        return;
+      end
+      psslift_sent = psslift_types_seq__args[psslift_args];
+      psslift_types_seq__args.delete(psslift_args);
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "", "types_seq"));
       if (seqr == null) return;  // the fatal is out; $finish may return
       seq = bench_a::types_seq::type_id::create({"psslift_", seqr.get_full_name(), "_types_seq"});
       // t_wide: not passed (wider than 64 bits); randomize picks it
       if (!seq.randomize() with {
-            t_bit == local::psslift_types_seq__t_bit;
-            t_bits == local::psslift_types_seq__t_bits;
-            t_ubyte == local::psslift_types_seq__t_ubyte;
-            t_ulong == local::psslift_types_seq__t_ulong;
-            t_alias == local::psslift_types_seq__t_alias;
-            t_sbits == local::psslift_types_seq__t_sbits;
-            t_byte == local::psslift_types_seq__t_byte;
-            t_short == local::psslift_types_seq__t_short;
-            t_long == local::psslift_types_seq__t_long;
-            t_logic == local::psslift_types_seq__t_logic;
-            t_reg == local::psslift_types_seq__t_reg;
-            t_integer == local::psslift_types_seq__t_integer;
-            t_int == local::psslift_types_seq__t_int;
-            int'(t_enum) == int'(local::psslift_types_seq__t_enum);
-            int'(t_cenum) == int'(local::psslift_types_seq__t_cenum);
-            t_struct.lo == local::psslift_types_seq__t_struct_lo;
+            t_bit == local::psslift_sent.t_bit;
+            t_bits == local::psslift_sent.t_bits;
+            t_ubyte == local::psslift_sent.t_ubyte;
+            t_ulong == local::psslift_sent.t_ulong;
+            t_alias == local::psslift_sent.t_alias;
+            t_sbits == local::psslift_sent.t_sbits;
+            t_byte == local::psslift_sent.t_byte;
+            t_short == local::psslift_sent.t_short;
+            t_long == local::psslift_sent.t_long;
+            t_logic == local::psslift_sent.t_logic;
+            t_reg == local::psslift_sent.t_reg;
+            t_integer == local::psslift_sent.t_integer;
+            t_int == local::psslift_sent.t_int;
+            int'(t_enum) == int'(local::psslift_sent.t_enum);
+            int'(t_cenum) == int'(local::psslift_sent.t_cenum);
+            t_struct.lo == local::psslift_sent.t_struct_lo;
             t_struct.hi == local::t_struct_hi;
             t_fixed[0] == local::t_fixed_0;
             t_fixed[1] == local::t_fixed_1;
@@ -124,7 +139,7 @@ package bus_agent_c_lift_glue_pkg;
             int'(t_enums[0]) == int'(local::t_enums_0);
             int'(t_enums[1]) == int'(local::t_enums_1);
           })
-        `uvm_error("PSSLIFT", $sformatf("a constraint of types_seq refused the PSS values (t_bit=%0d t_bits=%0d t_ubyte=%0d t_ulong='h%0h t_alias=%0d t_sbits=%0d t_byte=%0d t_short=%0d t_long=%0d t_logic=%0d t_reg=%0d t_integer=%0d t_int=%0d t_enum=%0d t_cenum=%0d t_struct_lo=%0d t_struct_hi=%0d t_fixed_0=%0d t_fixed_1=%0d t_fixed_2=%0d t_fixed_3=%0d t_enums_0=%0d t_enums_1=%0d); see lift-report.md", psslift_types_seq__t_bit, psslift_types_seq__t_bits, psslift_types_seq__t_ubyte, psslift_types_seq__t_ulong, psslift_types_seq__t_alias, psslift_types_seq__t_sbits, psslift_types_seq__t_byte, psslift_types_seq__t_short, psslift_types_seq__t_long, psslift_types_seq__t_logic, psslift_types_seq__t_reg, psslift_types_seq__t_integer, psslift_types_seq__t_int, psslift_types_seq__t_enum, psslift_types_seq__t_cenum, psslift_types_seq__t_struct_lo, t_struct_hi, t_fixed_0, t_fixed_1, t_fixed_2, t_fixed_3, t_enums_0, t_enums_1))
+        `uvm_error("PSSLIFT", $sformatf("a constraint of types_seq refused the PSS values (t_bit=%0d t_bits=%0d t_ubyte=%0d t_ulong='h%0h t_alias=%0d t_sbits=%0d t_byte=%0d t_short=%0d t_long=%0d t_logic=%0d t_reg=%0d t_integer=%0d t_int=%0d t_enum=%0d t_cenum=%0d t_struct_lo=%0d t_struct_hi=%0d t_fixed_0=%0d t_fixed_1=%0d t_fixed_2=%0d t_fixed_3=%0d t_enums_0=%0d t_enums_1=%0d); see lift-report.md", psslift_sent.t_bit, psslift_sent.t_bits, psslift_sent.t_ubyte, psslift_sent.t_ulong, psslift_sent.t_alias, psslift_sent.t_sbits, psslift_sent.t_byte, psslift_sent.t_short, psslift_sent.t_long, psslift_sent.t_logic, psslift_sent.t_reg, psslift_sent.t_integer, psslift_sent.t_int, psslift_sent.t_enum, psslift_sent.t_cenum, psslift_sent.t_struct_lo, t_struct_hi, t_fixed_0, t_fixed_1, t_fixed_2, t_fixed_3, t_enums_0, t_enums_1))
       seq_base = seq;
       seq_base.start(seqr);
     endtask

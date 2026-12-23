@@ -51,14 +51,20 @@ def test_task_pins_every_passed_value():
     assert "seq_base.start(seqr);" in text
 
 
-def test_chunked_args_are_stashed():
-    fields = tuple(rf(f"f{i}") for i in range(20))
+def test_values_sent_ahead_are_kept_by_id():
+    fields = tuple(rf(f"f{i}") for i in range(40))
     text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
                             None, rand_fields=fields))
-    assert "protected bit [7:0] psslift_s__f0;" in text
-    assert "virtual task psslift_s_args0(input bit [7:0] f0," in text
-    assert "f0 == local::psslift_s__f0;" in text
-    assert "f19 == local::f19;" in text
+    assert "protected psslift_s__args_t psslift_s__args[bit [63:0]];" in text
+    assert "virtual task psslift_s_args0(output bit [63:0] status, " \
+        "input bit [7:0] f0," in text
+    assert "psslift_s__args[status].f0 = f0;" in text
+    assert "virtual task psslift_s_args1(input bit [63:0] psslift_args, " \
+        "input bit [7:0] f16," in text
+    assert "psslift_s__args[psslift_args].f16 = f16;" in text
+    assert "psslift_s__args.delete(psslift_args);" in text
+    assert "f0 == local::psslift_sent.f0;" in text
+    assert "f39 == local::f39;" in text
     assert "seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(" \
         "psslift_seqr(component_h, \"\", \"s\"));" in text
 
@@ -74,14 +80,21 @@ def test_field_of_another_package():
         ["`else", "far == local::far;", "`endif", "near == local::near;"]
 
 
-def test_getter_reads_last_started():
+def test_getters_read_the_run_with_their_id():
     text = glue_of(SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item",
-                            None, outputs=(Field("st", "bit[31:0]", "p::s",
-                                                 None, pss_type=ir.Bit(32)),)))
-    assert "protected p::s psslift_s__last;" in text
-    assert "psslift_s__last = seq;" in text
-    assert "virtual task psslift_s_get_st(output bit [31:0] status);" in text
-    assert "status = psslift_s__last.st;" in text
+                            None, outputs=tuple(
+                                Field(n, "bit[31:0]", "p::s", None,
+                                      pss_type=ir.Bit(32)) for n in ("st", "u"))))
+    assert "protected p::s psslift_s__runs[bit [63:0]];" in text
+    assert "virtual task psslift_s(output bit [63:0] status, " \
+        "input bit [63:0] component_h);" in text
+    assert "psslift_s__runs[status] = seq;" in text
+    assert "virtual task psslift_s_get_st(output bit [31:0] status, " \
+        "input bit [63:0] psslift_seq);" in text
+    st = text.index("status = psslift_s__runs[psslift_seq].st;")
+    u = text.index("status = psslift_s__runs[psslift_seq].u;")
+    assert text.count("psslift_s__runs.delete(psslift_seq);") == 1
+    assert st < u < text.index("psslift_s__runs.delete(psslift_seq);")
     assert "if (!seq.randomize())" in text
 
 

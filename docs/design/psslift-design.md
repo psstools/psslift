@@ -330,11 +330,14 @@ Rules:
   the lifted rand fields in declaration order, after the handle of the UVM component.
   Parameters are scalars of at most 64 bits (arrays and structs pass
   element-wise; wider fields are not passed) and a call takes at most 16
-  arguments (leading ones go first through `psslift_<cls>_args<k>` calls). The glue (§7) creates the sequence, randomizes with the PSS
+  arguments (leading ones go first through `psslift_<cls>_args<k>` calls; the first
+  returns an id that the later calls take). The glue (§7) creates the sequence, randomizes with the PSS
   values pinned, and starts it.
 - **Outputs**: a write-only non-rand field (`SeqClass.outputs`) of a
   liftable scalar type becomes a non-rand action field and a second import,
-  `psslift_wr_seq_get_<field>()`, called in `exec body` after the run. One
+  `psslift_wr_seq_get_<field>(psslift_seq)`, called in `exec body` after the
+  run with the id the `psslift_wr_seq` call returned, so that parallel runs
+  of one sequence keep their own results. One
   import per output, because `sv-api` returns one 64-bit word. `response`
   handling (`get_response`) is reported and not lifted in v1.
 - `pre_body`/`post_body`, objections and `uvm_info` in a leaf body are the
@@ -597,7 +600,8 @@ endpackage
   run an illegal sequence.
 - Array fields pin with `foreach`; enum fields cast from the PSS integer;
   packed structs reassemble from their flattened arguments.
-- Output getters read the field of the last-run instance of that class.
+- Output getters read the field of the instance whose id they are given; the
+  getter of the last output drops it.
 - `stim_id`: the vm platform already calls `pssvm::set_stim_id` before each
   import (`<root>_vm_plat`), so a sequence started from the glue runs under
   the action's id; the debugger attributes its items with no bench change.

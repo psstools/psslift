@@ -113,8 +113,19 @@ def test_scalar_outputs_get_getters():
     a, = lift.actions
     assert [(f.name, f.rand) for f in a.fields] == [("st", False)]
     assert [i.name for i in lift.imports] == ["psslift_s", "psslift_s_get_st"]
+    assert lift.imports[0].ret == ir.Chandle()
     assert lift.imports[1].ret == ir.Bit(32)
-    assert isinstance(a.execs[0].stmts[1], ir.Assign)
+    start, get = a.execs[0].stmts
+    assert isinstance(start, ir.Local) and start.name == "psslift_seq"
+    assert get == ir.Assign(ir.Ref("st"), ir.Call(
+        "psslift_s_get_st", (ir.Ref("psslift_seq"),)))
+
+
+def test_parameter_names_the_task_uses_itself():
+    lift = actions.lift_actions([seq("p::s", rand_fields=(rf("status"), rf("x")))])
+    assert [p.name for p in lift.imports[0].params] == \
+        ["component_h", "status_", "x"]
+    assert lift.actions[0].execs[0].stmts[0].call.args[1] == ir.Ref("status")
 
 
 def test_rename_and_decls():
@@ -145,16 +156,32 @@ def test_import_params_are_scalars():
 
 
 def test_many_args_split_into_calls():
-    """The handle + 15 fit one call; more go first through _args<k> calls."""
+    """The handle + 15 fit one call; more go first through _args<k> calls,
+    whose id the later calls take."""
     many = tuple(rf(f"f{i}") for i in range(40))
     lift = actions.lift_actions([seq("p::s", rand_fields=many[:15])])
     assert [i.name for i in lift.imports] == ["psslift_s"]
     lift = actions.lift_actions([seq("p::s", rand_fields=many)])
     assert [(i.name, len(i.params)) for i in lift.imports] == \
-        [("psslift_s_args0", 16), ("psslift_s_args1", 16), ("psslift_s", 9)]
-    stmts = lift.actions[0].execs[0].stmts
-    assert [st.call.args[0] for st in stmts] == \
-        [ir.Ref("f0"), ir.Ref("f16"), ir.Member(ir.Ref("comp"), "component_h")]
+        [("psslift_s_args0", 16), ("psslift_s_args1", 16), ("psslift_s", 11)]
+    first, second, start = lift.actions[0].execs[0].stmts
+    ident = ir.Ref("psslift_args")
+    assert (first.name, first.init.args[0]) == ("psslift_args", ir.Ref("f0"))
+    assert second.call.args[:2] == (ident, ir.Ref("f16"))
+    assert start.call.args[:3] == \
+        (ir.Member(ir.Ref("comp"), "component_h"), ident, ir.Ref("f31"))
+
+
+@pytest.mark.parametrize("n, sizes", [
+    (15, [16]), (16, [16, 2]), (30, [16, 16]), (31, [16, 16, 2]),
+    (45, [16, 16, 16]), (46, [16, 16, 16, 2])])
+def test_every_value_is_passed_once(n, sizes):
+    many = tuple(rf(f"f{i}") for i in range(n))
+    lift = actions.lift_actions([seq("p::s", rand_fields=many)])
+    assert [len(i.params) for i in lift.imports] == sizes
+    names = [p.name for i in lift.imports for p in i.params
+             if not isinstance(p.type, ir.Chandle)]
+    assert names == [f.name for f in many]
 
 
 def test_residual_location_relative(tmp_path):

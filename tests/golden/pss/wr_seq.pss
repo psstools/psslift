@@ -2,8 +2,8 @@
 
 import pss_uvm_pkg::*;
 
-import target function void psslift_wr_seq(chandle component_h, bit[8] len, bit[32] addr);
-import target function bit[32] psslift_wr_seq_get_status();
+import target function chandle psslift_wr_seq(chandle component_h, bit[8] len, bit[32] addr);
+import target function bit[32] psslift_wr_seq_get_status(chandle psslift_seq);
 
 component wb_agent_c : uvm_component_c {
     // abstract base: never started itself
@@ -15,8 +15,8 @@ component wb_agent_c : uvm_component_c {
         bit[32]      status;
         constraint c_len { len in [1..16]; }
         exec body {
-            psslift_wr_seq(comp.component_h, len, addr);
-            status = psslift_wr_seq_get_status();
+            chandle psslift_seq = psslift_wr_seq(comp.component_h, len, addr);
+            status = psslift_wr_seq_get_status(psslift_seq);
         }
     }
 }

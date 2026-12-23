@@ -252,12 +252,12 @@ def test_vseq_order_and_counts_match_native(tmp_path, opts):
 
 
 # Runs of one sequence in parallel, on one sequencer and on two, keep their
-# own values. wide_seq passes more of them than one import carries (addr and
-# the 16 bytes of pat); its constraint refuses the values of two runs mixed.
+# own values. wide_seq passes more of them than two imports carry (addr and
+# the 32 bytes of pat); its constraint refuses the values of two runs mixed.
 # The driver answers a read of addr with ~addr, in zero time.
 WIDE_SEQ = """
   class wide_seq extends read_seq;
-    rand bit [7:0] pat[16];
+    rand bit [7:0] pat[32];
     `uvm_object_utils(wide_seq)
     constraint c_pat { foreach (pat[i]) pat[i] == addr[7:0]; }
     function new(string name = "wide_seq"); super.new(name); endfunction

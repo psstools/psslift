@@ -120,20 +120,28 @@ The glue implements that import as a task of `<comp>_lift_imp`:
 
 A sequence with more fields than one import can carry gets
 `psslift_<cls>_args<k>` imports that store values in the imp until the
-`psslift_<cls>` call that starts it.
+`psslift_<cls>` call that starts it. The first returns an id of this set of
+values, which the later calls pass on as `psslift_args`.
 
 ## Output fields
 
 A public field the sequence sets in its body (`rdata` of a read) comes back
 through a getter, `psslift_<cls>_get_<field>()`; in SV it is a task with the
-value as its output `status`, as pssc declares it. It reads the last `<cls>` the glue
-started, on whatever component, so the model calls it right after the import
-in the same `exec` block:
+value as its output `status`, as pssc declares it. For such a sequence the
+`psslift_<cls>` import returns an id of the run it made, and the getter
+reads the sequence of that run:
 
 ```pss
 # tests/golden/pss/bench_a_actions.pss
-            rdata = psslift_read_seq_get_rdata();
+            chandle psslift_seq = psslift_read_seq(comp.component_h, addr);
+            rdata = psslift_read_seq_get_rdata(psslift_seq);
 ```
+
+The getter of the last output also drops the sequence, so an id is good for
+one round of getters. A later call, or an unknown id, is a `uvm_error`.
+
+Because of these ids, runs of one sequence may overlap, on one sequencer or
+on several: each keeps its own inputs and results.
 
 ## Memory accesses
 

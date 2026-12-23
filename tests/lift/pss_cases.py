@@ -144,8 +144,9 @@ def wr_seq():
         imports=(
             ir.Import("psslift_wr_seq", (
                 ir.Param("component_h", ir.Chandle()), ir.Param("len", ir.Bit(8)),
-                ir.Param("addr", ir.Bit(32)))),
-            ir.Import("psslift_wr_seq_get_status", ret=ir.Bit(32)),
+                ir.Param("addr", ir.Bit(32))), ret=ir.Chandle()),
+            ir.Import("psslift_wr_seq_get_status",
+                      (ir.Param("psslift_seq", ir.Chandle()),), ret=ir.Bit(32)),
         ),
         components=(ir.Component(
             "wb_agent_c",
@@ -161,9 +162,10 @@ def wr_seq():
                     constraints=(ir.ConstraintBlock("c_len", (
                         ir.ExprC(ir.In(len_, (ir.Range(_lit(1), _lit(16)),))),)),),
                     execs=(ir.Exec("body", (
-                        ir.CallStmt(ir.Call("psslift_wr_seq", (handle, len_, addr))),
-                        ir.Assign(R("status"),
-                                  ir.Call("psslift_wr_seq_get_status")),
+                        ir.Local("psslift_seq", ir.Chandle(), ir.Call(
+                            "psslift_wr_seq", (handle, len_, addr))),
+                        ir.Assign(R("status"), ir.Call(
+                            "psslift_wr_seq_get_status", (R("psslift_seq"),))),
                     )),),
                 ),
                 ir.Action("base_seq_a", abstract=True,

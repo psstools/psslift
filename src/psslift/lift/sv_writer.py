@@ -15,10 +15,14 @@ pss-uvm-pkg's ``pss_uvm_imp`` over the ``<comp>_imp_base #(uvm_object)`` that
   with ``uvm_error`` naming the class and the values, and starts it.
   Array elements and struct members pin one by one, enums compare as
   integers.
-- ``psslift_<cls>_args<k>(...)`` stores its values in the imp until the
-  ``psslift_<cls>`` call that starts the sequence.
-- ``psslift_<cls>_get_<f>(status)`` gives field ``f`` of the last ``<cls>`` the
-  glue started, as the output sv-api declares for an import with a result; the getter follows its import in the same exec block.
+- ``psslift_<cls>_args<k>(...)`` stores its values in the imp under an id, which
+  ``_args0`` returns, until the ``psslift_<cls>`` call that takes that id.
+- ``psslift_<cls>`` of a sequence with outputs returns an id of the run, and
+  ``psslift_<cls>_get_<f>(status, psslift_seq)`` gives field ``f`` of the
+  sequence that run started. The getter of the last output, which the model
+  calls last, forgets the sequence. Results are the output ``status``, first,
+  as sv-api declares an import with a result.
+  No value is kept per class alone: runs of one class may overlap.
 
 ``psslift_optional_s(path)`` tells the model whether the env created a
 component it creates under a condition.
@@ -41,8 +45,9 @@ from __future__ import annotations
 from typing import Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.lift import ir
-from psslift.lift.actions import (HANDLE, ActionsLift, Arg, getter_name,
-                                  import_args, import_name, short_name)
+from psslift.lift.actions import (ARGS_ID, HANDLE, SEQ_ID, ActionsLift, Arg,
+                                  getter_name, import_args, import_name,
+                                  scalar_outputs, short_name)
 from psslift.model import BodyClass, SeqClass
 
 #: The generic sequencer type when a sequence declares no ``p_sequencer``.
@@ -119,12 +124,26 @@ def _fmt(t: ir.Type) -> str:
         else "%0d"
 
 
-def _stash(cls: str, name: str) -> str:
-    return f"{import_name(cls)}__{name}"
+#: The SV type of an id (a PSS ``chandle``), and the task variable with the
+#: values sent ahead.
+_ID = sv_type(ir.Chandle())
+_SENT = "psslift_sent"
 
 
-def _proto(kind: str, name: str, params: Sequence[Tuple[str, str]]) -> str:
-    ps = ", ".join(f"input {t} {n}" for t, n in params)
+def _stash(cls: str) -> str:
+    """The member with the values sent ahead of *cls*, by id."""
+    return f"{import_name(cls)}__args"
+
+
+def _runs(cls: str) -> str:
+    """The member with the *cls* sequences whose outputs are to be read."""
+    return f"{import_name(cls)}__runs"
+
+
+def _proto(kind: str, name: str, params: Sequence[Tuple[str, str]],
+           ret: Optional[str] = None) -> str:
+    ps = ", ".join(([f"output {ret} status"] if ret else [])
+                   + [f"input {t} {n}" for t, n in params])
     return f"virtual {kind} {name}({ps});"
 
 
@@ -142,13 +161,26 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
                 at_root: bool = False) -> List[str]:
     cls, short = s.cls, short_name(s.cls)
     pinned: List[Tuple[Arg, str]] = \
-        [(a, _stash(cls, a[0])) for chunk in args.chunks for a in chunk] + \
+        [(a, f"{_SENT}.{a[0]}") for chunk in args.chunks for a in chunk] + \
         [(a, a[0]) for a in args.last]
-    params = [("bit [63:0]", HANDLE)] + [(sv_type(t), n) for n, t, _ in args.last]
-    out = [_proto("task", import_name(cls), params),
+    params = [(_ID, HANDLE)] + ([(_ID, ARGS_ID)] if args.chunks else []) + \
+        [(sv_type(t), n) for n, t, _ in args.last]
+    out = [_proto("task", import_name(cls), params, _ID if has_outs else None),
            f"  {seqr} seqr;",
            f"  {cls} seq;",
            "  uvm_sequence_base seq_base;  // a field named start hides seq.start"]
+    if args.chunks:
+        out.append(f"  {_stash(cls)}_t {_SENT};")
+    if has_outs:
+        out.append("  status = 0;")
+    if args.chunks:
+        out += [f"  if (!{_stash(cls)}.exists({ARGS_ID})) begin",
+                f"    `uvm_error(\"PSSLIFT\", \"{import_name(cls)}: no values "
+                f"were sent with this {ARGS_ID}\")",
+                "    return;",
+                "  end",
+                f"  {_SENT} = {_stash(cls)}[{ARGS_ID}];",
+                f"  {_stash(cls)}.delete({ARGS_ID});"]
     if sub and at_root:
         out += [f"  if ({HANDLE} == 0)  // the root component is the env itself",
                 f"    {HANDLE} = pss_uvm_handle_table::to_handle(get_root());"]
@@ -172,7 +204,7 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
         out.append(f"    `uvm_error(\"PSSLIFT\", \"{short} failed to randomize\")")
     out += ["  seq_base = seq;", "  seq_base.start(seqr);"]
     if has_outs:
-        out.append(f"  {import_name(cls)}__last = seq;")
+        out += ["  status = ++psslift_id;", f"  {_runs(cls)}[status] = seq;"]
     out.append("endtask")
     return out
 
@@ -245,38 +277,54 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
         if s.body is not BodyClass.LEAF:
             continue
         args = import_args(s, decls)
-        outs = [f for f in s.outputs
-                if isinstance(f.pss_type, (ir.Bit, ir.Int, ir.Bool, ir.EnumRef))]
+        outs = scalar_outputs(s)
+        if args.chunks:
+            members += ["typedef struct {"]
+            members += [f"  {sv_type(t)} {n};"
+                        for chunk in args.chunks for n, t, _ in chunk]
+            members += [f"}} {_stash(cls)}_t;",
+                        f"protected {_stash(cls)}_t {_stash(cls)}[{_ID}];"]
         for k, chunk in enumerate(args.chunks):
-            members += [f"protected {sv_type(t)} {_stash(cls, n)};"
-                        for n, t, _ in chunk]
+            params = [(sv_type(t), n) for n, t, _ in chunk]
+            name, key = f"{import_name(cls)}_args{k}", ARGS_ID
             body.append("")
-            body.append(_proto("task", f"{import_name(cls)}_args{k}",
-                               [(sv_type(t), n) for n, t, _ in chunk]))
-            body += [f"  {_stash(cls, n)} = {n};" for n, _t, _ in chunk]
+            if k == 0:
+                key = "status"
+                body += [_proto("task", name, params, _ID),
+                         "  status = ++psslift_id;"]
+            else:
+                body.append(_proto("task", name, [(_ID, ARGS_ID)] + params))
+            body += [f"  {_stash(cls)}[{key}].{n} = {n};" for _t, n in params]
             body.append("endtask")
         if outs:
-            members.append(f"protected {cls} {import_name(cls)}__last;")
+            members.append(f"protected {cls} {_runs(cls)}[{_ID}];")
         body.append("")
         body += _start_task(s, _seqr(s, by_name), args,
                             unpassed.get(cls, ()), bool(outs), seqrs.get(cls),
                             cls in at_root)
         for f in outs:
-            last = f"{import_name(cls)}__last"
+            run = f"{_runs(cls)}[{SEQ_ID}]"
             ret = sv_type(f.pss_type)
-            val, zero = f"{last}.{f.name}", "0"
+            val, zero = f"{run}.{f.name}", "0"
             if isinstance(f.pss_type, ir.EnumRef):
                 val, zero = f"{ret}'(int'({val}))", f"{ret}'(0)"
             body += ["",
-                     f"virtual task {getter_name(cls, f.name)}(output {ret} status);",
-                     f"  if ({last} == null) begin",
-                     f"    `uvm_error(\"PSSLIFT\", \"{getter_name(cls, f.name)} "
-                     f"before any {short_name(cls)} ran\")",
+                     _proto("task", getter_name(cls, f.name), [(_ID, SEQ_ID)],
+                            ret),
+                     f"  if (!{_runs(cls)}.exists({SEQ_ID})) begin",
+                     f"    `uvm_error(\"PSSLIFT\", \"{getter_name(cls, f.name)}: "
+                     f"no {short_name(cls)} to read with this {SEQ_ID}\")",
                      f"    status = {zero};",
                      "    return;",
                      "  end",
-                     f"  status = {val};",
-                     "endtask"]
+                     f"  status = {val};"]
+            if f is outs[-1]:
+                body.append(f"  {_runs(cls)}.delete({SEQ_ID});"
+                            "  // the last output")
+            body.append("endtask")
+    if members:
+        members = [f"protected {_ID} psslift_id;  // the last id given out",
+                   ] + members
     leaf = any(by_name[c].body is BodyClass.LEAF for c, _act in lift.classes)
     if leaf:
         body += _SEQR
