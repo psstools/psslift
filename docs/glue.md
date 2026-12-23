@@ -236,6 +236,17 @@ seeds the simulator (Verilator: `+verilator+seed+`), because a sequence's
 `body()` makes choices the VM never sees: a `randcase`, or the `randomize`
 of an item. `+pssvm.seed=` alone would repeat those in every run.
 
+### Build options
+
+If your own flow builds the bench with extra simulator options, give psslift the
+same ones with `--build-arg`, written with `=` because they start with a dash.
+For example, Verilator turns the `parallel_case` and `full_case` comments of
+older RTL into assertions, which can stop the simulation at time 0, before reset:
+
+```bash
+psslift uvm -f bench.f --env my_env --build-arg=--no-assert-case -o lifted
+```
+
 ### Setup and cleanup
 
 The generated `run_phase` starts the PSS action at time 0 and does not call

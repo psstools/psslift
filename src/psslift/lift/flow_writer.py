@@ -25,6 +25,7 @@ tree, found by ``pss_uvm_dir``.
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -283,7 +284,7 @@ def flow(comp: str, bench: Sequence[str], top: Sequence[str],
             "    with:",
             f"      top: {_list(top)}",
             f"      dpilibs: [{paths.lib}]",
-            *(["      args: [" + ", ".join(f'"{a}"' for a in args) + "]"]
+            *(["      args: [" + ", ".join(map(json.dumps, args)) + "]"]
               if args else []),
             "  - name: run",
             f"    uses: hdlsim.{sim}.SimRun",

@@ -268,3 +268,17 @@ def test_language_options_reach_the_build(tmp_path, capsys):
         assert ("does not pass on" in capsys.readouterr().err) is not passed
         assert ('args: ["+1364-2001ext+v", "--timescale", "1ns/10ps"]'
                 in (out / "flow.yaml").read_text()) is passed
+
+
+def test_build_args_reach_the_build(tmp_path):
+    """--build-arg options follow the filelist's, in order, for any simulator."""
+    fl = tmp_path / "b.f"
+    fl.write_text(f"+1364-2001ext+v\n{BENCH_A}\n")
+    argv = ["uvm", "-f", str(fl), "--config", str(tmp_path / "none.toml"),
+            "--top", "t", "--build-arg=--no-assert-case",
+            '--build-arg=-DN="x"']
+    for sim, first in (("vlt", '"+1364-2001ext+v", '), ("vcs", "")):
+        out = tmp_path / sim
+        assert cli.main(argv + ["--sim", sim, "-o", str(out)]) == 0
+        assert (f'args: [{first}"--no-assert-case", "-DN=\\"x\\""]'
+                in (out / "flow.yaml").read_text())

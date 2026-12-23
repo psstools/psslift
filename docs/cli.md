@@ -19,8 +19,8 @@ A filelist can also hold `+1364-2001ext+v` (or another IEEE 1364 or 1800
 version), which reserves only that version's keywords in `.v` files, and
 `--timescale 1ns/1ps`, for design elements that set none (that is also the
 default). `psslift uvm` passes both on to Verilator in `flow.yaml`; for another
-`--sim` it warns, and you add that simulator's options to `args` of the `build`
-task. Other options are ignored, each with a warning row.
+`--sim` it warns, and you give that simulator's options with `--build-arg`.
+Other options are ignored, each with a warning row.
 
 slang is stricter than some simulators: it refuses, for example, a covergroup
 bin named `stop`, or a name that reaches a package only through another
@@ -46,6 +46,7 @@ psslift uvm -f bench.f --uvm packages/uvm/src --env bench_a_env --out lifted
 | `--test-import PKG` | a package the test package imports; repeat for several |
 | `--test-before STMT`, `--test-after STMT` | an SV statement the generated test runs before or after the PSS action ([setup and cleanup](glue.md#setup-and-cleanup)); repeat for several, in order |
 | `--sim SIM` | the dv-flow simulator `flow.yaml` uses (default `vlt`, Verilator) |
+| `--build-arg=ARG` | an option for the simulator's build, passed on in `flow.yaml`; repeat for several ([an example](glue.md#build-options)) |
 | `--engine {c,py}` | the PSS engine in the simulation: `c` (default), pssc's C engine over DPI-C, with no Python in the simulator, or `py`, pssc's Python VM over pyhdl-if ([limits](#the-python-engine)) |
 | `--pss-uvm DIR` | the [pss-uvm-pkg](https://github.com/psstools/pss-uvm-pkg) source tree `flow.yaml` compiles (default: `$PSS_UVM`, else `packages/pss-uvm-pkg` in the current directory or one above it, else in psslift's own checkout) |
 | `--activities` | lift a sequence that only starts other sequences to a PSS activity of their actions, instead of one action that runs its body in SV ([virtual sequences](rules.md#virtual-sequences)); `activities = true` in `psslift.toml` does the same |

@@ -86,6 +86,11 @@ def _parser() -> argparse.ArgumentParser:
                      help="the same, after the PSS action")
     uvm.add_argument("--sim", metavar="SIM", default="vlt",
                      help="the dv-flow hdlsim simulator for flow.yaml (default: vlt)")
+    uvm.add_argument("--build-arg", metavar="ARG", action="append",
+                     default=[],
+                     help="an option for the simulator's build, passed on in "
+                          "flow.yaml; write --build-arg=--no-assert-case; "
+                          "repeat for several")
     uvm.add_argument("--engine", choices=("c", "py"), default="c",
                      help="the PSS engine in the simulation: c (the C engine, "
                           "the default) or py (pyvm over pyhdl-if, which "
@@ -267,15 +272,16 @@ def _uvm(args: argparse.Namespace) -> int:
             if any(language[1:]) and not build_args:
                 print("psslift uvm: warning: flow.yaml does not pass on the "
                       "keyword version (+...ext+) and --timescale for "
-                      f"--sim {args.sim}: add that simulator's options to "
-                      "`args` of its build task", file=sys.stderr)
+                      f"--sim {args.sim}: give that simulator's options "
+                      "with --build-arg", file=sys.stderr)
             _write(out, "flow.yaml", flow_writer.flow(
                 comp, bench, top, paths, pss_uvm,
                 incdirs=[os.path.abspath(d) for d in fe.inputs.incdirs],
                 defines=fe.inputs.defines,
                 export=_export(args.export, dict(lift.classes),
                                homes, comp),
-                sim=args.sim, header=header, args=build_args))
+                sim=args.sim, header=header,
+                args=build_args + args.build_arg))
 
     print(f"psslift uvm: {len(lift.classes)} actions, "
           f"{rep.count('error')} errors, {rep.count('warning')} warnings; "
