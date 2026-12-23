@@ -9,6 +9,8 @@ package:
     deps:
     - name: python
       src: pyproject.toml
+    - name: pss-uvm-pkg 
+      url: https://github.com/psstools/pss-uvm-pkg.git
 
   - name: dev
     uses: [use, dev-tools]
