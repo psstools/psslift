@@ -13,8 +13,8 @@ Background: `docs/design/psslift-design.md` (what), `psslift-impl-plan.md`
    `/packets/pss-hands-on/pss-bench-up-setup` ("bench-up", a UVM bench for the
    OpenCores wb_dma core).
 
-§2 and §3 were read from source on 2026-12-23; statements marked *expected* are
-to be confirmed in Q0 (facts go in §5).
+§2 and §3 were read from source on 2026-12-23; the "Today"
+column of §3 was confirmed in Q0 (§5.3).
 
 ### 0.1 Owner decisions (2026-12-23, after the plan was written)
 
@@ -66,7 +66,7 @@ These win over anything below that says otherwise.
 
 | Step | Deliverable | Status |
 |---|---|---|
-| Q0 | Baseline test results; static lift of bench-up; gap table (§5) | in progress: baseline mostly recorded; bench-up does not elaborate yet (§5) |
+| Q0 | Baseline test results; static lift of bench-up; gap table (§5) | done |
 | Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | todo |
 | Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | todo |
 | Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | todo |
@@ -77,6 +77,9 @@ These win over anything below that says otherwise.
 
 Log (newest first):
 
+- 2026-12-23: Q0 done. The frontend reads bench-up (`+1364-2001ext+v`,
+  `--timescale`, `--keep-going`); 15 of its 16 sequence classes lift, with the
+  gaps listed in §5.3. The simulation baseline is complete (§5.2).
 - 2026-12-23: owner decisions recorded (§0.1). Q0 started: environment repaired,
   non-sim suite and part of the sim suite run, bench-up copied and tried (§5).
 - 2026-12-23: plan written. `ivpm.yaml` has pss-uvm-pkg in the `use` dep-set.
@@ -127,21 +130,21 @@ state was copied. Its `docs/bench-design.md` §4 and §7 explain the bench.
 
 What it does that the dpram example and Bench A mostly do not:
 
-| Idiom | Where | Today (*expected*) | Direction |
+| Idiom | Where | Today (Q0, §5.3) | Direction |
 |---|---|---|---|
-| Virtual sequences started on `null`, reaching the bench through an `env` handle set by the caller or `pre_body` | `bench/seq/wb_dma_vseq_base.svh` | no sequencer to place the action on | the action belongs to the component of the class `env` points at; the glue sets `env` from the handle |
-| Randomness in a descriptor object (`wb_dma_xfer`, a `uvm_object`) held by a **non-rand** handle of the sequence | `bench/seq/wb_dma_xfer.svh`, `wb_dma_xfer_seq.svh` | class handles are refused (design §6.2) | lift the descriptor's `rand` fields and constraints into the action or a struct; the glue creates it, pins it with `randomize() with`, assigns the handle |
-| Constraints that depend on non-rand state, `pre_randomize`, `post_randomize`, `constraint_mode` | same; `wb_dma_parallel_vseq.svh` | partial or refused | what cannot be lifted stays a residual constraint with a report row. `post_randomize` changing a pinned value must be detected and reported |
-| Knobs that are non-rand sequence fields with defaults (`stop_after`, `poll_clks`, ...) | `wb_dma_xfer_seq.svh` | ? | action inputs with the SV default |
+| Virtual sequences started on `null`, reaching the bench through an `env` handle set by the caller or `pre_body` | `bench/seq/wb_dma_vseq_base.svh` | lifted into the root component; "no sequencer" row; the glue starts it on the env path and does not set `env` | the action belongs to the component of the class `env` points at; the glue sets `env` from the handle |
+| Randomness in a descriptor object (`wb_dma_xfer`, a `uvm_object`) held by a **non-rand** handle of the sequence | `bench/seq/wb_dma_xfer.svh`, `wb_dma_xfer_seq.svh` | only `rand` handles get a §6.2 row; a non-rand handle such as `xfer` is dropped without a row | lift the descriptor's `rand` fields and constraints into the action or a struct; the glue creates it, pins it with `randomize() with`, assigns the handle |
+| Constraints that depend on non-rand state, `pre_randomize`, `post_randomize`, `constraint_mode` | same; `wb_dma_parallel_vseq.svh` | non-rand members, `constraint_mode` and array sizes: residual with rows. The field is still pinned by PSS (§5.3 item 3). The descriptor itself is not read, so its hooks are not either | what cannot be lifted stays a residual constraint with a report row. `post_randomize` changing a pinned value must be detected and reported |
+| Knobs that are non-rand sequence fields with defaults (`stop_after`, `poll_clks`, ...) | `wb_dma_xfer_seq.svh` | dropped without a row | action inputs with the SV default |
 | Number of children known only at run time: `foreach` with `fork ... join_none`, then `wait fork` | `wb_dma_parallel_vseq.svh` | falls back to a leaf | a leaf action like any other (§0.1) |
-| `unique` channel choice written by hand | same | ? | lift the constraint. Do **not** invent a PSS resource pool: that is lab 3 of the series. The report may suggest it |
-| Register access through the RAL (`reg_wr(rg, v)` wrappers, `rg.write(...)`); generated `uvm_reg_block` with register banks | `wb_dma_ch_cfg_seq.svh`, `wb_dma_stop_seq.svh`; the RAL comes from PeakRDL (`bench/rdl`) | black box | leaf; the body stays in SV |
-| `uvm_event_pool` completion, ISR sequence forked by the test | `wb_dma_isr_vseq.svh` | ? | leaf; the body stays in SV |
-| Clock waits (`clks(n)`) | `wb_dma_vseq_base.svh` | ? | leaf; the body stays in SV |
-| Configuration object in `uvm_config_db` (`wb_dma_dut_cfg`) | `bench/env/wb_dma_env.svh` | ? | integers PSS needs go through `publish_int` and `pss_uvm_cfg_int_s` |
+| `unique` channel choice written by hand | same | residual: `chs` is a dynamic array, which has no PSS type | lift the constraint if the array gets a bounded form. Do **not** invent a PSS resource pool: that is lab 3 of the series. The report may suggest it |
+| Register access through the RAL (`reg_wr(rg, v)` wrappers, `rg.write(...)`); generated `uvm_reg_block` with register banks | `wb_dma_ch_cfg_seq.svh`, `wb_dma_stop_seq.svh`; the RAL comes from PeakRDL (`bench/rdl`) | leaf, no row | leaf; the body stays in SV |
+| `uvm_event_pool` completion, ISR sequence forked by the test | `wb_dma_isr_vseq.svh` | leaf; no row says that it runs until stopped | leaf; the body stays in SV |
+| Clock waits (`clks(n)`) | `wb_dma_vseq_base.svh` | leaf | leaf; the body stays in SV |
+| Configuration object in `uvm_config_db` (`wb_dma_dut_cfg`) | `bench/env/wb_dma_env.svh` | not read; the report's "cannot see" section says so | integers PSS needs go through `publish_int` and `pss_uvm_cfg_int_s` |
 | Stimulus logic in the tests; test classes several levels deep | `bench/tests/` | P3b, todo | out of scope unless Q6 needs it; the lifted test extends `wb_dma_base_test` |
-| Item sequences with `start_item`, `randomize() with`, `finish_item` on a real sequencer | `bench/agents/hs/*_seq.svh` | closest to what lifts | first to make work |
-| Parameterised VIP agents from another package (`fwvip_wb_initiator`), arrays of components (`m_pt[2]`) | `bench/env/wb_dma_env.svh` | ? | component tree must survive them |
+| Item sequences with `start_item`, `randomize() with`, `finish_item` on a real sequencer | `bench/agents/hs/*_seq.svh` | lifted, placed in `wb_dma_hs_agent_c`; the `rand` item handles are refused (§6.2) | first to make work |
+| Parameterised VIP agents from another package (`fwvip_wb_initiator`), arrays of components (`m_pt[2]`) | `bench/env/wb_dma_env.svh` | `m_host0`, `m_host1`, `m_mon_s0`, `m_hs` lifted; `m_pt[2]` is not (created in a loop), with a row | component tree must survive them |
 
 "Support the style" means a bench written this way lifts to a useful model with
 an accurate report. It does not mean zero refusals: `wb_dma_xfer_seq`'s body
@@ -234,32 +237,69 @@ ivpm's list were left as they were (not checked).
   One cause: for `import target function T f()`, pssc 0.8.0's SV API declares
   `task f(output T status)`; psslift's glue and tests expect a function
   returning `T` (`psslift_read_seq_get_rdata`). Fix in Q1 with the glue.
-- `-m sim`: `test_dpram_vlt.py` 8 of 8 passed; the first 4 tests of
-  `test_bench_a_vlt.py` passed, then a 580 s limit stopped the run. **Not run
-  yet:** the rest of `test_bench_a_vlt.py`, and `test_dpram_readme.py`. Run them
-  one test at a time, each with its own time limit.
+- `-m sim`: all pass: `test_dpram_vlt.py` 8, `test_bench_a_vlt.py` 13,
+  `test_dpram_readme.py` 2. About 2 minutes for each simulation that is built,
+  so run them a few at a time.
 
-### 5.3 bench-up static lift (Q0, unfinished)
+### 5.3 bench-up static lift (Q0)
 
 The copy is `build/bench-up` (git-ignored): `COPIED_FROM` records HEAD, status
 and the diff's hash; `bench-A.f` is the file list for configuration A, taken
-from the reference tree's `build.f`; `ral/<cfg>/` has the generated RAL.
+from the reference tree's `build.f`; `ral/<cfg>/` has the generated RAL. Lift it
+there with
 
-It does not elaborate in slang: 102 error rows, so no sequence is read. Causes:
+    python -m psslift uvm --keep-going -f bench-A.f --uvm <repo>/packages/uvm/src \
+      --env wb_dma_env_pkg::wb_dma_env --root-inst uvm_test_top.env --engine c -o lift-A
 
-1. The RTL has a port named `int`; the bench passes `+1364-2001ext+v`, which
-   psslift ignores. slang's `--map-keyword-version` leaks into later files under
-   `--single-unit`. What works: bracket the `.v` files with two files holding
-   `` `begin_keywords "1364-2001" `` and `` `end_keywords `` (`bench-A-kw.f`).
-2. Missing timescale on some design elements: `--timescale 1ns/1ps` clears it.
-3. Use before declaration in class scope: `--allow-use-before-declare`.
-4. Left after 1-3, all accepted by Verilator: in the env and sequences,
-   `wb_dma_coverage.svh:124,235` (redefinition of `stop`), `:1230` (visibility of
-   `flush`), `wb_dma_xfer_seq.svh:116` (expression not callable); the others
-   seen are in `bench/tests` (names such as `F_ED` that no import makes visible).
-   The listing was cut off, so it may not be complete.
+**Elaboration.** 102 slang errors before. Now `+1364-2001ext+v` is honoured (the
+RTL has a port named `int`), a default timescale is passed, and variables may be
+used before declaration. 56 errors are left, all in code Verilator accepts: 52
+in `bench/tests` (45 are names that the package uses without importing
+`wb_dma_cfg_pkg` or `wb_dma_ral_pkg`), 4 in the env and sequences:
 
-`build/sl.py <slang options>`, run in `build/bench-up`, lists the errors.
+- `wb_dma_coverage.svh:124,235`: bins named `stop`, a built-in covergroup method;
+- `wb_dma_coverage.svh:1230`: `flush` is protected, public in its base;
+- `wb_dma_xfer_seq.svh:116`: `cfg.start(null)`, where `wb_dma_ch_cfg_seq` has a
+  field `bit start` that hides the task `start`.
+
+`--keep-going` (opt-in) reports semantic errors as warning rows and lifts the
+rest; a constraint block containing one is residual.
+
+**Result.** 16 sequence classes: 15 lifted, all as leaves, 1 not (reactive
+`fwvip_wb_target_seq`). `pssc build` accepts the PSS. The glue has not been
+compiled. 13 error and 78 warning rows:
+
+| Rows | Severity | Rule |
+|---|---|---|
+| 56 | warning | slang errors kept by `--keep-going` |
+| 8 | warning | component tree: created in a loop or conditionally, or name not a literal (`m_pt`, `hist`, `chm`, `m_hs`'s two) |
+| 11 | warning | no sequencer found: the 10 `wb_dma_vseq_base` classes and `fwvip_wb_target_seq` |
+| 3 | warning | body: 1 reactive, 2 not in the activities table |
+| 5 | error | §6.2 type: 4 class handles, 1 dynamic array |
+| 8 | error | §6.3 constraint: 3 non-rand member, 2 `chs` has no PSS type, 2 `constraint_mode`, 1 call to `size` |
+
+**What is wrong or missing**, from reading the output (each with the step to fix it):
+
+1. *Silent:* non-rand knobs and handles (`env`, `xfer`, `stop_after`, `poll_clks`,
+   `en`, `line`, ...) get no row at all, so `wb_dma_xfer_seq` lifts as an action
+   with no fields and a "lifted" status. (Q3)
+2. The glue starts the `env`-handle sequences on `uvm_test_top.env`, which is not a
+   sequencer, and never sets `env` or `xfer`. (Q3)
+3. A rand field whose constraints are all residual is still chosen by PSS over
+   its full range and pinned: `n` of `wb_dma_parallel_vseq` is any 32-bit value,
+   but SV needs `n <= num_ch`, so `randomize` almost always fails. Such a field
+   needs a PSS bound or must be left to SV. The same holds for `long_min` in
+   `wb_dma_long_ch2_vseq`. (Q3)
+4. Protected members are taken as outputs (`m_words`, `m_chunks`, `m_reading` of
+   `wb_dma_ll_xfer_seq`); the getter reads them from outside the class, which is
+   illegal. Skip `protected`/`local` members. (Q1)
+5. `seq.start(seqr)` is illegal where the class has a field named `start`
+   (`wb_dma_ch_cfg_seq`). Start through a `uvm_sequence_base` handle. (Q1)
+6. `wb_dma_isr_vseq` loops until another thread sets `stop_req`, but is lifted as
+   an ordinary leaf: run alone, the action never ends. Report it. (Q3)
+7. `wb_dma_vseq_base` has no `body`, yet becomes an action. (Q3)
+8. `flow.yaml` does not pass on `+1364-2001ext+v` (`Inputs.keywords`), so the RTL
+   would not build from it. Not run. (Q6)
 
 ## 6. Working rules
 

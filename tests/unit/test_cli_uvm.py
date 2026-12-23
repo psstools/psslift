@@ -87,6 +87,38 @@ def test_a_bench_that_does_not_elaborate_writes_only_the_report(tmp_path):
         ["lift-report.json", "lift-report.md", "psslift.toml.suggested"]
 
 
+UNDECLARED = """`include "uvm_macros.svh"
+package s; import uvm_pkg::*;
+  class seq extends uvm_sequence; `uvm_object_utils(seq)
+    rand bit [7:0] a, b;
+    constraint k { a < F_ED; }
+    constraint ok { b < 4; }
+    function new(string name = "seq"); super.new(name); endfunction
+    task body(); #1; endtask
+  endclass
+endpackage
+module top; endmodule
+"""
+
+
+def test_keep_going_lifts_past_an_error_and_reports_it(tmp_path, capsys):
+    src = tmp_path / "b.sv"
+    src.write_text(UNDECLARED)
+    out = tmp_path / "o"
+    assert cli.main(["uvm", str(src), "-o", str(out)]) != 0
+    assert "--keep-going" in capsys.readouterr().err
+    assert not (out / "lift_c_lift.pss").exists()
+
+    assert cli.main(["uvm", str(src), "--keep-going", "-o", str(out)]) == 0
+    rows = json.loads((out / "lift-report.json").read_text())["rows"]
+    assert [r["severity"] for r in rows if "'F_ED'" in r["reason"]] == ["warning"]
+    # The block with the error is not lifted as if it were sound.
+    assert any(r["category"] == "constraint" and r["severity"] == "error"
+               for r in rows)
+    pss = (out / "lift_c_lift.pss").read_text()
+    assert "b < 4;" in pss and "\n            a < " not in pss
+
+
 def test_a_bad_config_fails(tmp_path, capsys):
     bad = tmp_path / "psslift.toml"
     bad.write_text("colour = 1\n")

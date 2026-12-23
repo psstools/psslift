@@ -43,6 +43,10 @@ def _add_bench_args(p: argparse.ArgumentParser) -> None:
                    help="read source files and options from FILELIST")
     p.add_argument("--uvm", metavar="PATH",
                    help="UVM library source tree (default: packages/uvm/src)")
+    p.add_argument("--keep-going", action="store_true",
+                   help="report errors in the SystemVerilog as warnings and "
+                        "lift what remains, for code the simulator accepts "
+                        "and slang does not; syntax errors still stop")
     p.add_argument("--config", metavar="TOML",
                    help="psslift.toml with names and choices (default: ./psslift.toml)")
 
@@ -151,7 +155,7 @@ def _uvm(args: argparse.Namespace) -> int:
         print(f"psslift uvm: {e}", file=sys.stderr)
         return FAILED
     root = os.getcwd()
-    fe = load(_bench_argv(args))
+    fe = load(_bench_argv(args), keep_going=args.keep_going)
     out, comp = args.out, args.comp or "lift_c"
     if args.env and args.comp:
         print("psslift uvm: --comp is ignored with --env: the root "
@@ -161,7 +165,8 @@ def _uvm(args: argparse.Namespace) -> int:
         report.write(report.build((), actions.lift_actions(()),
                                   diags=fe.diags, cfg=cfg, root=root), out)
         print(f"psslift uvm: the bench does not elaborate; see "
-              f"{os.path.join(out, 'lift-report.md')}", file=sys.stderr)
+              f"{os.path.join(out, 'lift-report.md')}. If the simulator "
+              f"accepts it, try --keep-going", file=sys.stderr)
         return FAILED
 
     read = sequences(fe)

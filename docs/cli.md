@@ -10,9 +10,21 @@ Every subcommand reads a bench the same way:
 | Option | Meaning |
 |---|---|
 | `FILE ...` | SystemVerilog source files |
-| `-f FILELIST` | source files and options (`+incdir+`, `+define+`), as slang reads them |
+| `-f FILELIST` | source files and options (`+incdir+`, `+define+`, and those below) |
 | `--uvm PATH` | the UVM library source tree (default `packages/uvm/src`) |
+| `--keep-going` | report errors in the SystemVerilog as warnings and lift what remains; syntax errors and missing files still stop |
 | `--config TOML` | `psslift.toml` with names and choices |
+
+A filelist can also hold `+1364-2001ext+v` (or another IEEE 1364 or 1800
+version), which reserves only that version's keywords in `.v` files, and
+`--timescale 1ns/1ps`, for design elements that set none (that is also the
+default). Other options are ignored, each with a warning row.
+
+slang is stricter than some simulators: it refuses, for example, a covergroup
+bin named `stop`, or a name that reaches a package only through another
+package's import. If your simulator accepts the bench, use `--keep-going`. Each
+error stays in the report as a warning with its location, and a constraint that
+contains one is left to SV.
 
 ## `psslift uvm`
 

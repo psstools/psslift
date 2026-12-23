@@ -20,19 +20,32 @@ Options, on the command line or in a filelist:
 - ``--uvm PATH``: the UVM source tree, added as ``+incdir+PATH`` and
   ``PATH/uvm_pkg.sv`` ahead of the bench. Default: ``packages/uvm/src`` in
   this repo when present.
+- ``+1364-2001ext+v`` (any IEEE 1364 or 1800 version ``begin_keywords``
+  knows): the keywords reserved in files with that extension, so RTL with a
+  port named ``int`` reads.
+- ``--timescale UNIT/PRECISION``: for design elements that have none.
+  Default ``1ns/1ps``; nothing psslift lifts depends on it.
+
+A variable or parameter used before its declaration is accepted, as
+simulators do (a type is not: slang has no option for it).
 
 All files are one compilation unit (slang ``--single-unit``), as a single
 simulator compile command treats them, so macros defined in one file are seen
 by the files after it. Only errors become report rows: slang's lint warnings
-on UVM alone run to a thousand.
+on UVM alone run to a thousand. slang refuses some code that simulators
+accept; ``keep_going`` (``psslift uvm --keep-going``) reports semantic errors
+as warnings and lifts what remains. A syntax error or a missing file is
+always an error.
 """
 from __future__ import annotations
 
 import os
 import pathlib
+import re
 import shlex
+import tempfile
 from dataclasses import dataclass, field
-from typing import Any, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import pyslang
 from pyslang.driver import Driver
@@ -51,6 +64,16 @@ DEFAULT = object()
 #: Filelists nested deeper than this are reported as a cycle.
 MAX_NESTING = 32
 
+DEFAULT_TIMESCALE = "1ns/1ps"
+
+#: The versions `` `begin_keywords`` names (IEEE 1800-2023 22.14).
+KEYWORD_VERSIONS = frozenset((
+    "1364-1995", "1364-2001", "1364-2005", "1800-2005", "1800-2009",
+    "1800-2012", "1800-2017", "1800-2023"))
+
+_KEYWORD_EXT = re.compile(r"\+(\d+-\d+)ext\+(.+)")
+_TIMESCALE = re.compile(r"10{0,2}[munpf]?s/10{0,2}[munpf]?s")
+
 
 @dataclass
 class Inputs:
@@ -59,6 +82,8 @@ class Inputs:
     incdirs: List[str] = field(default_factory=list)
     defines: List[str] = field(default_factory=list)   # "NAME" or "NAME=VALUE"
     uvm: Optional[str] = None
+    keywords: Dict[str, str] = field(default_factory=dict)  # extension -> version
+    timescale: Optional[str] = None
     rows: List[Row] = field(default_factory=list)
 
 
@@ -128,6 +153,13 @@ class _Reader:
                 v = value() if a == "--uvm" else a[len("--uvm="):]
                 if v is not None:
                     self.out.uvm = self._path(v, base)
+            elif a.split("=")[0] in ("--timescale", "-timescale"):
+                v = a.split("=", 1)[1] if "=" in a else value()
+                if v is not None:
+                    self.timescale(v, loc)
+            elif (m := _KEYWORD_EXT.fullmatch(a)) and m[1] in KEYWORD_VERSIONS:
+                for ext in filter(None, m[2].split("+")):
+                    self.out.keywords[ext.lstrip(".")] = m[1]
             elif a.startswith(("+", "-")):
                 self.out.rows.append(Row("elaboration", f"option ignored: {a}", loc,
                                          severity="warning"))
@@ -137,6 +169,12 @@ class _Reader:
                     self.out.files.append(p)
                 else:
                     self.out.rows.append(_missing("source file", a, loc))
+
+    def timescale(self, v: str, loc: Optional[Loc]):
+        if _TIMESCALE.fullmatch(v):
+            self.out.timescale = v
+        else:
+            self.out.rows.append(Row("elaboration", f"not a timescale: {v}", loc))
 
     def incdir(self, d: str, loc: Optional[Loc]):
         if not os.path.isdir(d):
@@ -194,12 +232,42 @@ def read_inputs(argv: Sequence[str], cwd: Optional[PathLike] = None) -> Inputs:
     return r.out
 
 
+def _with_keywords(files: Sequence[str], keywords: Dict[str, str],
+                   tmp: str) -> List[str]:
+    """*files* with each run of files whose extension has a keyword version
+    between a `` `begin_keywords`` and an `` `end_keywords`` file in *tmp*.
+    (slang's own ``--map-keyword-version`` leaks into the files after it
+    under ``--single-unit``.)"""
+    def aux(name: str, text: str) -> str:
+        p = os.path.join(tmp, name)
+        pathlib.Path(p).write_text(text)
+        return p
+
+    out: List[str] = []
+    current: Optional[str] = None
+    for f in list(files) + [None]:
+        version = keywords.get(os.path.splitext(f)[1][1:]) if f else None
+        if version != current:
+            # A name of its own each time: slang reads a repeated path once.
+            n = len(out)
+            if current is not None:
+                out.append(aux(f"end_keywords_{n}.sv", "`end_keywords\n"))
+            if version is not None:
+                out.append(aux(f"begin_keywords_{n}.sv",
+                               f'`begin_keywords "{version}"\n'))
+            current = version
+        if f:
+            out.append(f)
+    return out
+
+
 def load(argv: Sequence[str], *, uvm: Any = DEFAULT,
-         cwd: Optional[PathLike] = None) -> Frontend:
+         cwd: Optional[PathLike] = None, keep_going: bool = False) -> Frontend:
     """Compile the bench *argv* names.
 
     *uvm*: ``DEFAULT`` takes ``--uvm`` from *argv*, else ``REPO_UVM`` when it
     exists; a path overrides both; ``None`` compiles without UVM.
+    *keep_going*: semantic errors become warning rows, so ``ok`` holds.
     """
     inputs = read_inputs(argv, cwd)
     if uvm is DEFAULT:
@@ -215,27 +283,34 @@ def load(argv: Sequence[str], *, uvm: Any = DEFAULT,
             inputs.rows.append(_missing("UVM package (uvm_pkg.sv)", pkg, None))
         inputs.uvm = uvm
 
-    cmd = ["slang", "--single-unit"]
+    cmd = ["slang", "--single-unit", "--allow-use-before-declare",
+           "--timescale", inputs.timescale or DEFAULT_TIMESCALE]
     cmd += [f"+incdir+{d}" for d in incdirs]
     for d in inputs.defines:
         cmd += ["-D", d]
-    cmd += files
     driver = Driver()
     driver.addStandardArgs()
-    if not driver.parseCommandLine(" ".join(shlex.quote(a) for a in cmd)):
-        raise RuntimeError(f"slang rejected the command line: {cmd}")
-    driver.processOptions()
     diags = list(inputs.rows)
     compilation = None
-    if files and driver.parseAllSources():
+    with tempfile.TemporaryDirectory(prefix="psslift-") as tmp:
+        cmd += _with_keywords(files, inputs.keywords, tmp)
+        if not driver.parseCommandLine(" ".join(shlex.quote(a) for a in cmd)):
+            raise RuntimeError(f"slang rejected the command line: {cmd}")
+        driver.processOptions()
+        parsed = bool(files) and driver.parseAllSources()
+    if parsed:
         compilation = driver.createCompilation()
         sm = driver.sourceManager
         engine = driver.diagEngine
+        syntax = {(str(d.code), d.location) for d in compilation.getParseDiagnostics()}
         for d in compilation.getAllDiagnostics():
             sev = engine.getSeverity(d.code, d.location)
             if sev not in (pyslang.DiagnosticSeverity.Error, pyslang.DiagnosticSeverity.Fatal):
                 continue
-            diags.append(Row("elaboration", engine.formatMessage(d), loc_of(sm, d.location)))
+            going = keep_going and (str(d.code), d.location) not in syntax
+            diags.append(Row("elaboration", engine.formatMessage(d),
+                             loc_of(sm, d.location),
+                             severity="warning" if going else "error"))
     elif not files and not any(r.severity == "error" for r in diags):
         diags.append(Row("elaboration", "no source files", None))
     return Frontend(compilation=compilation, source_manager=driver.sourceManager,
