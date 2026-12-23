@@ -39,9 +39,10 @@ def test_task_pins_every_passed_value():
                             "p::seqr_t", rand_fields=(
                                 rf("len"), rf("op", ir.EnumRef("op_e")))))
     assert "class c_lift_imp extends pss_uvm_imp #(c_imp_base #(uvm_object));" in text
-    assert "virtual task psslift_s(input string inst, input bit [7:0] len, " \
+    assert "virtual task psslift_s(input bit [63:0] component_h, input bit [7:0] len, " \
            "input op_e op);" in text
-    assert "seqr = pss_uvm_handle #(p::seqr_t)::get(pss_uvm_find_s(inst));" in text
+    assert "seqr = pss_uvm_handle #(p::seqr_t)::get(" \
+        "psslift_seqr(component_h, \"\", \"s\"));" in text
     assert "len == local::len;" in text
     assert "int'(op) == int'(local::op);" in text
     # Through the base class: a field of p::s named `start` hides the task.
@@ -59,7 +60,7 @@ def test_chunked_args_are_stashed():
     assert "f0 == local::psslift_s__f0;" in text
     assert "f19 == local::f19;" in text
     assert "seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(" \
-        "pss_uvm_find_s(inst));" in text
+        "psslift_seqr(component_h, \"\", \"s\"));" in text
 
 
 def test_getter_reads_last_started():
@@ -151,15 +152,15 @@ def test_host_seq_runs_named_export():
     assert "vm = pss_uvm_load();" in text
     assert "pss = c_rt::create(vm, imp);" in text
     assert "super.run_actions();" in text
-    assert "set_root" not in text and "psslift_find" not in text   # no env
+    assert "set_root(" not in text   # no env
 
 
 def test_env_glue_looks_below_the_given_root():
     s = SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item", "p::seqr_t")
     text = sv_writer.glue([s], actions.lift_actions([s]), "c",
                           seqrs={"p::s": "seqr"}, root_inst="uvm_test_top.e")
-    assert "::get(psslift_find({inst, \".seqr\"}));" in text
-    assert 'string from = "uvm_test_top.e.";' in text
+    assert "::get(psslift_seqr(component_h, \"seqr\", \"s\"));" in text
+    assert "to_handle(get_root())" not in text
     assert '$value$plusargs("psslift.root=%s", root_inst)' in text
     assert "imp.set_root(env);" in text
 
@@ -187,3 +188,12 @@ def test_flow_golden(name):
     tasks = {t["name"]: t for t in yaml.safe_load(got)["package"]["tasks"]}
     assert tasks["build"]["uses"] == "hdlsim.vlt.SimImage"
     assert "psslift.export=${{ export }}" in tasks["run"]["with"]["plusargs"]
+
+
+def test_root_component_is_the_env_itself():
+    """uvm_component_c has no handle for the root; its glue takes the env."""
+    s = SeqClass("p::s", "uvm_pkg::uvm_sequence", None, "p::item", "p::seqr_t")
+    text = sv_writer.glue([s], actions.lift_actions([s]), "c",
+                          seqrs={"p::s": "vseqr"}, root_inst="uvm_test_top.e",
+                          at_root=["p::s"])
+    assert "component_h = pss_uvm_handle_table::to_handle(get_root());" in text

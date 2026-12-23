@@ -43,16 +43,16 @@ def test_leaf_action_and_import():
     assert not a.abstract and a.extends is None
     imp, = lift.imports
     assert imp.name == "psslift_wr_seq" and not imp.static
-    assert [p.name for p in imp.params] == ["inst", "len", "addr"]
+    assert [p.name for p in imp.params] == ["component_h", "len", "addr"]
     call, = a.execs[0].stmts
     assert [getattr(x, "name", None) for x in call.call.args] == \
-        ["inst", "len", "addr"]
+        ["component_h", "len", "addr"]
     assert lift.classes == (("p::wr_seq", "wr_seq_a"),)
 
 
 def test_sequencer_path_from_config():
     """``[sequencer]``: an entry for the sequence, then its base, then
-    ``"*"``; with none the action passes ``comp.inst``."""
+    ``"*"``; with none the action passes ``comp.component_h``."""
     base = seq("p::base", body=BodyClass.ABSTRACT)
     seqs = [seq("p::a"), seq("p::b", base="p::base"), seq("p::c"), base]
 
@@ -60,13 +60,16 @@ def test_sequencer_path_from_config():
         call, = by_name(lift)[name].execs[0].stmts
         return call.call.args[0]
 
+    def find(path):
+        return ir.Call("pss_uvm_find", (ir.StrLit(path),))
+
     lift = actions.lift_actions(seqs, sequencers={
         "p::a": "top.a", "p::base": "top.base", "*": "top.any"})
-    assert first_arg(lift, "a_a") == ir.StrLit("top.a")
-    assert first_arg(lift, "b_a") == ir.StrLit("top.base")
-    assert first_arg(lift, "c_a") == ir.StrLit("top.any")
+    assert first_arg(lift, "a_a") == find("top.a")
+    assert first_arg(lift, "b_a") == find("top.base")
+    assert first_arg(lift, "c_a") == find("top.any")
     assert first_arg(actions.lift_actions(seqs), "c_a") == \
-        ir.Member(ir.Ref("comp"), "inst")
+        ir.Member(ir.Ref("comp"), "component_h")
 
 
 def test_reactive_and_unused_abstract_get_nothing():
@@ -92,7 +95,7 @@ def test_inheritance_mirrors_sv():
     assert [f.name for f in l.fields] == ["b"]
     assert [c.name for c in l.constraints] == ["k"]   # override, not copy
     call, = l.execs[0].stmts
-    assert [getattr(x, "name", None) for x in call.call.args] == ["inst", "a", "b"]
+    assert [getattr(x, "name", None) for x in call.call.args] == ["component_h", "a", "b"]
 
 
 def test_refused_and_disabled_fields_left_out():
@@ -100,7 +103,7 @@ def test_refused_and_disabled_fields_left_out():
         rf("ok"), rf("bad", None), rf("off", disabled=True)))])
     a, = lift.actions
     assert [f.name for f in a.fields] == ["ok"]
-    assert [p.name for p in lift.imports[0].params] == ["inst", "ok"]
+    assert [p.name for p in lift.imports[0].params] == ["component_h", "ok"]
 
 
 def test_scalar_outputs_get_getters():
@@ -134,7 +137,7 @@ def test_import_params_are_scalars():
         rf("pr", ir.StructRef("pair_t"), pss_decls=(st,)),
         rf("wide", ir.Bit(100))))])
     assert [p.name for p in lift.imports[0].params] == \
-        ["inst", "arr_0", "arr_1", "pr_lo", "pr_hi"]
+        ["component_h", "arr_0", "arr_1", "pr_lo", "pr_hi"]
     call, = lift.actions[0].execs[0].stmts
     assert call.call.args[1] == ir.Index(ir.Ref("arr"), ir.Lit(0))
     assert call.call.args[3] == ir.Member(ir.Ref("pr"), "lo")
@@ -143,7 +146,7 @@ def test_import_params_are_scalars():
 
 
 def test_many_args_split_into_calls():
-    """inst + 15 fit one call; more go first through _args<k> calls."""
+    """The handle + 15 fit one call; more go first through _args<k> calls."""
     many = tuple(rf(f"f{i}") for i in range(40))
     lift = actions.lift_actions([seq("p::s", rand_fields=many[:15])])
     assert [i.name for i in lift.imports] == ["psslift_s"]
@@ -152,7 +155,7 @@ def test_many_args_split_into_calls():
         [("psslift_s_args0", 16), ("psslift_s_args1", 16), ("psslift_s", 9)]
     stmts = lift.actions[0].execs[0].stmts
     assert [st.call.args[0] for st in stmts] == \
-        [ir.Ref("f0"), ir.Ref("f16"), ir.Member(ir.Ref("comp"), "inst")]
+        [ir.Ref("f0"), ir.Ref("f16"), ir.Member(ir.Ref("comp"), "component_h")]
 
 
 def test_residual_location_relative(tmp_path):
@@ -187,7 +190,8 @@ def test_model_golden_parses_clean(name):
     path = pss_cases.GOLDEN_PSS / f"{name}.pss"
     parser = pssparser.Parser()
     try:
-        parser.parses([(path.name, path.read_text(encoding="utf-8"))])
+        parser.parses([(pss_cases.UVM_PKG.name, pss_cases.UVM_PKG.read_text()),
+                       (path.name, path.read_text(encoding="utf-8"))])
         parser.link()
     except pssparser.ParseException as e:
         pytest.fail(str(e))
@@ -215,7 +219,8 @@ def test_pssc_builds_api(name, root, tmp_path):
     src = pss_cases.GOLDEN_PSS / f"{name}.pss"
     zbc, sv = tmp_path / "m.zbc", tmp_path / "api.sv"
     r = subprocess.run([pssc, "build", "--image", str(zbc), "--root", root,
-                        "--api", "--export-action", "*", str(src)],
+                        "--api", "--export-action", "*",
+                        str(pss_cases.UVM_PKG), str(src)],
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stdout + r.stderr
     r = subprocess.run([pssc, "sv-api", "-o", str(sv), str(zbc)],

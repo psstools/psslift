@@ -7,7 +7,7 @@ and review the new file.
 """
 from pathlib import Path
 
-from psslift.lift import ir
+from psslift.lift import flow_writer, ir
 from psslift.loc import Loc
 
 GOLDEN_PSS = Path(__file__).resolve().parents[1] / "golden" / "pss"
@@ -21,6 +21,11 @@ def _lit(v, **kw):
     return ir.Lit(v, **kw)
 
 
+#: pss-uvm-pkg, whose PSS package lifted components extend.
+PSS_UVM = Path(flow_writer.pss_uvm_dir(cwd=str(Path(__file__).parent)))
+UVM_PKG = PSS_UVM / "src" / "pss" / "pss_uvm_pkg.pss"
+
+
 def types():
     """Every type form, as fields and import parameters."""
     return ir.PssFile(
@@ -31,7 +36,7 @@ def types():
             ir.Field("len", ir.Bit(12)),
         )),),
         imports=(ir.Import("psslift_types_seq", (
-            ir.Param("inst", ir.Str()),
+            ir.Param("component_h", ir.Chandle()),
             ir.Param("flag", ir.Bit()),
             ir.Param("mode", ir.EnumRef("mode_e")),
         )),),
@@ -132,12 +137,13 @@ def wr_seq():
     """The design §6.4 example, in the form pssc accepts: the imports are at
     file scope (pssc takes no import inside a component)."""
     len_, addr = R("len"), R("addr")
-    inst = ir.Member(R("comp"), "inst")
+    handle = ir.Member(R("comp"), "component_h")
     return ir.PssFile(
         header=HEADER,
+        uses=("pss_uvm_pkg",),
         imports=(
             ir.Import("psslift_wr_seq", (
-                ir.Param("inst", ir.Str()), ir.Param("len", ir.Bit(8)),
+                ir.Param("component_h", ir.Chandle()), ir.Param("len", ir.Bit(8)),
                 ir.Param("addr", ir.Bit(32)))),
             ir.Import("psslift_wr_seq_get_status", ret=ir.Bit(32)),
         ),
@@ -145,8 +151,7 @@ def wr_seq():
             "wb_agent_c",
             resources=(ir.Resource("seqr_r"),),
             pools=(ir.Pool("seqr_r", "seqr_p", size=1),),
-            fields=(ir.Field("inst", ir.Str(),
-                             comment="UVM instance path, set by the env (§6.5)"),),
+            extends="uvm_component_c",
             actions=(
                 ir.Action(
                     "wr_seq_a", extends="base_seq_a",
@@ -158,7 +163,7 @@ def wr_seq():
                     constraints=(ir.ConstraintBlock("c_len", (
                         ir.ExprC(ir.In(len_, (ir.Range(_lit(1), _lit(16)),))),)),),
                     execs=(ir.Exec("body", (
-                        ir.CallStmt(ir.Call("psslift_wr_seq", (inst, len_, addr))),
+                        ir.CallStmt(ir.Call("psslift_wr_seq", (handle, len_, addr))),
                         ir.Assign(R("status"),
                                   ir.Call("psslift_wr_seq_get_status")),
                     )),),

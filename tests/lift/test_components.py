@@ -9,6 +9,8 @@ from psslift.model.uvm.seqr import bind
 from psslift.model.uvm.sequences import sequences
 from psslift.model.uvm.tree import tree
 
+from pss_cases import UVM_PKG
+
 pytestmark = [
     pytest.mark.uvm,
     pytest.mark.skipif(not frontend.REPO_UVM.is_dir(),
@@ -100,8 +102,12 @@ module top; endmodule
 
 @pytest.fixture(scope="module")
 def lifted(tmp_path_factory):
-    src = tmp_path_factory.mktemp("bench") / "bench.sv"
-    src.write_text(BENCH)
+    return _lift(tmp_path_factory.mktemp("bench"), BENCH)
+
+
+def _lift(folder, text):
+    src = folder / "bench.sv"
+    src.write_text(text)
     fe = load([str(src)])
     assert fe.ok, [str(r) for r in fe.diags]
     seqs = sequences(fe)
@@ -126,19 +132,31 @@ def test_sub_components_by_member(lifted):
     env = _comp(lifted[0], "env_c")
     assert [(f.name, f.type) for f in env.fields] == [
         ("m_init", ir.CompRef("agt_c")), ("m_tgt", ir.CompRef("agt_c")),
-        ("m_sub", ir.CompRef("sub_env_c")), ("inst", ir.Str())]
+        ("m_sub", ir.CompRef("sub_env_c"))]
+    assert {c.extends for c in lifted[0].components} == {"uvm_component_c"}
 
 
-def test_root_sets_every_path(lifted):
+def test_root_sets_every_name_relative_to_itself(lifted):
     text = write(components.pss_file(*lifted))
     assert """\
     exec init_down {
-        inst = "uvm_test_top.env";
-        m_init.inst = "uvm_test_top.env.init";
-        m_tgt.inst = "uvm_test_top.env.tgt";
-        m_sub.inst = "uvm_test_top.env.sub";
-        m_sub.d.inst = "uvm_test_top.env.sub.d";
+        m_init.fullname = "init";
+        m_tgt.fullname = "tgt";
+        m_sub.fullname = "sub";
+        m_sub.d.fullname = "sub.d";
     }""" in text
+
+
+def test_a_component_created_under_a_condition_is_looked_for(tmp_path):
+    """Its name, and those below it, go through psslift_optional_s, so a model
+    is created also when the env left the component out."""
+    c, lift = _lift(tmp_path, BENCH.replace(
+        "      m_sub = sub_env", '      if ($test$plusargs("sub")) m_sub = sub_env'))
+    text = write(components.pss_file(c, lift))
+    assert "import solve function string psslift_optional_s(string path);" in text
+    assert 'm_init.fullname = "init";' in text
+    assert 'm_sub.fullname = psslift_optional_s("sub");' in text
+    assert 'm_sub.d.fullname = psslift_optional_s("sub.d");' in text
 
 
 def test_resource_per_sequencer(lifted):
@@ -168,6 +186,7 @@ def test_unbound_falls_back_to_root(lifted):
 def test_parses_clean(lifted):
     pssparser = pytest.importorskip("pssparser")
     parser = pssparser.Parser()
-    parser.parses([("env.pss", write(components.pss_file(*lifted)))])
+    parser.parses([(UVM_PKG.name, UVM_PKG.read_text()),
+                   ("env.pss", write(components.pss_file(*lifted)))])
     parser.link()
     assert [m["message"] for m in parser.markers] == []

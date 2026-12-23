@@ -12,12 +12,12 @@ package dpram_env_c_lift_glue_pkg;
       super.new(name);
     endfunction
 
-    virtual task psslift_burst_write_seq(input string inst, input bit [9:0] base, input bit [31:0] len, input bit [31:0] bdata_0, input bit [31:0] bdata_1, input bit [31:0] bdata_2, input bit [31:0] bdata_3, input bit [31:0] bdata_4, input bit [31:0] bdata_5, input bit [31:0] bdata_6, input bit [31:0] bdata_7);
+    virtual task psslift_burst_write_seq(input bit [63:0] component_h, input bit [9:0] base, input bit [31:0] len, input bit [31:0] bdata_0, input bit [31:0] bdata_1, input bit [31:0] bdata_2, input bit [31:0] bdata_3, input bit [31:0] bdata_4, input bit [31:0] bdata_5, input bit [31:0] bdata_6, input bit [31:0] bdata_7);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::burst_write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_find({inst, ".seqr"}));
-      seq = dpram_tb_pkg::burst_write_seq::type_id::create({"psslift_", inst, "_burst_write_seq"});
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "seqr", "burst_write_seq"));
+      seq = dpram_tb_pkg::burst_write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_burst_write_seq"});
       if (!seq.randomize() with {
             base == local::base;
             len == local::len;
@@ -35,12 +35,12 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_rand_rw_seq(input string inst, input bit is_write, input bit [9:0] rw_addr, input bit [31:0] rw_data);
+    virtual task psslift_rand_rw_seq(input bit [63:0] component_h, input bit is_write, input bit [9:0] rw_addr, input bit [31:0] rw_data);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::rand_rw_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_find({inst, ".seqr"}));
-      seq = dpram_tb_pkg::rand_rw_seq::type_id::create({"psslift_", inst, "_rand_rw_seq"});
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "seqr", "rand_rw_seq"));
+      seq = dpram_tb_pkg::rand_rw_seq::type_id::create({"psslift_", seqr.get_full_name(), "_rand_rw_seq"});
       if (!seq.randomize() with {
             is_write == local::is_write;
             rw_addr == local::rw_addr;
@@ -51,12 +51,12 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_read_seq(input string inst, input bit [9:0] raddr);
+    virtual task psslift_read_seq(input bit [63:0] component_h, input bit [9:0] raddr);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_find({inst, ".seqr"}));
-      seq = dpram_tb_pkg::read_seq::type_id::create({"psslift_", inst, "_read_seq"});
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "seqr", "read_seq"));
+      seq = dpram_tb_pkg::read_seq::type_id::create({"psslift_", seqr.get_full_name(), "_read_seq"});
       if (!seq.randomize() with {
             raddr == local::raddr;
           })
@@ -65,12 +65,12 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_write_seq(input string inst, input bit [9:0] waddr, input bit [31:0] wdata, input bit [3:0] wbe);
+    virtual task psslift_write_seq(input bit [63:0] component_h, input bit [9:0] waddr, input bit [31:0] wdata, input bit [3:0] wbe);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_find({inst, ".seqr"}));
-      seq = dpram_tb_pkg::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "seqr", "write_seq"));
+      seq = dpram_tb_pkg::write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_write_seq"});
       if (!seq.randomize() with {
             waddr == local::waddr;
             wdata == local::wdata;
@@ -81,13 +81,33 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    // The component at `path`, a full name in the env the model was lifted
-    // from, looked up in the env given to set_root().
-    protected function bit [63:0] psslift_find(string path);
-      string from = "uvm_test_top.env.";
-      if (path.len() > from.len() && path.substr(0, from.len() - 1) == from)
-        path = path.substr(from.len(), path.len() - 1);
-      return pss_uvm_find_s(path);
+    // The handle of the sequencer to run `seq` on: `name` below the component
+    // with the handle given, or that component itself when `name` is "".
+    protected function bit [63:0] psslift_seqr(bit [63:0] component_h, string name, string seq);
+      uvm_component top = pss_uvm_handle #(uvm_component)::get(component_h);
+      uvm_component c = top;
+      if (top == null)
+        `uvm_fatal("PSSLIFT", {seq, " has no UVM component to run in: its PSS ",
+          "component has no `fullname`, or the bench did not create that component; ",
+          "see lift-report.md"})
+      else if (name != "") begin
+        c = psslift_below(top, name);
+        if (c == null)
+          `uvm_fatal("PSSLIFT", {seq, " has no sequencer to run on: no '", name,
+            "' in '", top.get_full_name(), "'"})
+      end
+      return pss_uvm_handle_table::to_handle(c);
+    endfunction
+
+    // The component at `path` below `top`, or null.
+    protected function uvm_component psslift_below(uvm_component top, string path);
+      string names[$];
+      uvm_split_string(path, ".", names);
+      foreach (names[i]) begin
+        if (!top.has_child(names[i])) return null;
+        top = top.get_child(names[i]);
+      end
+      return top;
     endfunction
   endclass
 

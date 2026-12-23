@@ -51,6 +51,11 @@ class Str:
 
 
 @dataclass(frozen=True)
+class Chandle:
+    """``chandle``: a handle from pss-uvm-pkg, 64 bits in SV."""
+
+
+@dataclass(frozen=True)
 class EnumRef:
     """A use of an enum type declared by an ``EnumDecl``."""
     name: str
@@ -75,7 +80,7 @@ class Array:
     size: int
 
 
-Type = Union[Bit, Int, Bool, Str, EnumRef, StructRef, CompRef, Array]
+Type = Union[Bit, Int, Bool, Str, Chandle, EnumRef, StructRef, CompRef, Array]
 
 
 # --- Expressions ---------------------------------------------------------
@@ -443,6 +448,7 @@ class Pool:
 
 @dataclass(frozen=True)
 class Component:
+    """``component name[ : extends] { ... }``."""
     name: str
     resources: Tuple[Resource, ...] = ()
     pools: Tuple[Pool, ...] = ()
@@ -451,14 +457,17 @@ class Component:
     actions: Tuple[Action, ...] = ()
     comment: Optional[str] = None
     execs: Tuple[Exec, ...] = ()
+    extends: Optional[str] = None
 
 
 @dataclass(frozen=True)
 class PssFile:
     """One generated ``.pss`` file. ``header`` lines print first as ``//``
-    comments; keep them free of dates and versions so output is stable."""
+    comments; keep them free of dates and versions so output is stable.
+    ``uses`` names the packages imported whole (``import p::*;``)."""
     header: Tuple[str, ...] = ()
     enums: Tuple[EnumDecl, ...] = ()
     structs: Tuple[StructDecl, ...] = ()
     imports: Tuple[Import, ...] = ()
     components: Tuple[Component, ...] = ()
+    uses: Tuple[str, ...] = ()

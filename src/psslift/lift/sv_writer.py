@@ -5,10 +5,11 @@ pss-uvm-pkg's ``pss_uvm_imp`` over the ``<comp>_imp_base #(uvm_object)`` that
 ``pssc sv-api`` generates, and implements each import
 ``actions.lift_actions`` declared:
 
-- ``psslift_<cls>(inst, ...)`` finds the sequencer at UVM path ``inst``,
-  or ``inst.<name>`` for a class placed in a tree component
-  (``pss_uvm_find_s``, typed by the sequence's ``p_sequencer`` when it
-  declares one), creates the sequence through the factory, randomizes it
+- ``psslift_<cls>(component_h, ...)`` takes the sequencer with that handle,
+  or the one named ``<name>`` below that component for a class placed in a
+  tree component (``psslift_seqr``, typed by the sequence's ``p_sequencer``
+  when it declares one; a null handle in the root component is the env given
+  to ``set_root``), creates the sequence through the factory, randomizes it
   with every passed value pinned (``randomize() with { f == local::f; }``,
   so SV constraints, lifted or residual, stay in force), reports a refusal
   with ``uvm_error`` naming the class and the values, and starts it.
@@ -18,6 +19,9 @@ pss-uvm-pkg's ``pss_uvm_imp`` over the ``<comp>_imp_base #(uvm_object)`` that
   ``psslift_<cls>`` call that starts the sequence.
 - ``psslift_<cls>_get_<f>(status)`` gives field ``f`` of the last ``<cls>`` the
   glue started, as the output sv-api declares for an import with a result; the getter follows its import in the same exec block.
+
+``psslift_optional_s(path)`` tells the model whether the env created a
+component it creates under a condition.
 
 The rest of the import object (memory accesses, component lookup, output) is
 pss-uvm-pkg's.
@@ -34,11 +38,11 @@ Parameter types are written as sv-api writes them (``pssc/sv_api.py``
 """
 from __future__ import annotations
 
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.lift import ir
-from psslift.lift.actions import (ActionsLift, Arg, getter_name, import_args,
-                                  import_name, short_name)
+from psslift.lift.actions import (HANDLE, ActionsLift, Arg, getter_name,
+                                  import_args, import_name, short_name)
 from psslift.model import BodyClass, SeqClass
 
 #: The generic sequencer type when a sequence declares no ``p_sequencer``.
@@ -61,6 +65,8 @@ def sv_type(t: ir.Type) -> str:
         return t.name
     if isinstance(t, ir.Str):
         return "string"
+    if isinstance(t, ir.Chandle):
+        return "bit [63:0]"
     raise TypeError(f"no sv-api parameter type for {t!r}")
 
 
@@ -99,20 +105,24 @@ def _seqr(s: SeqClass, by_name: Dict[str, SeqClass]) -> str:
 
 
 def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
-                has_outs: bool, sub: Optional[str] = None) -> List[str]:
+                has_outs: bool, sub: Optional[str] = None,
+                at_root: bool = False) -> List[str]:
     cls, short = s.cls, short_name(s.cls)
     pinned: List[Tuple[Arg, str]] = \
         [(a, _stash(cls, a[0])) for chunk in args.chunks for a in chunk] + \
         [(a, a[0]) for a in args.last]
-    params = [("string", "inst")] + [(sv_type(t), n) for n, t, _ in args.last]
+    params = [("bit [63:0]", HANDLE)] + [(sv_type(t), n) for n, t, _ in args.last]
     out = [_proto("task", import_name(cls), params),
            f"  {seqr} seqr;",
            f"  {cls} seq;",
-           "  uvm_sequence_base seq_base;  // a field named start hides seq.start",
-           f"  seqr = pss_uvm_handle #({seqr})::get("
-           + (f"psslift_find({{inst, \".{sub}\"}})"
-              if sub else "pss_uvm_find_s(inst)") + ");",
-           f"  seq = {cls}::type_id::create({{\"psslift_\", inst, \"_{short}\"}});"]
+           "  uvm_sequence_base seq_base;  // a field named start hides seq.start"]
+    if sub and at_root:
+        out += [f"  if ({HANDLE} == 0)  // the root component is the env itself",
+                f"    {HANDLE} = pss_uvm_handle_table::to_handle(get_root());"]
+    out += [f"  seqr = pss_uvm_handle #({seqr})::get("
+            f"psslift_seqr({HANDLE}, \"{sub or ''}\", \"{short}\"));",
+            f"  seq = {cls}::type_id::create("
+            f"{{\"psslift_\", seqr.get_full_name(), \"_{short}\"}});"]
     out += [f"  // {f}: not passed (wider than 64 bits); randomize picks it"
             for f in unpassed]
     if pinned:
@@ -137,13 +147,59 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
     return out
 
 
+_SEQR = [
+    "",
+    "// The handle of the sequencer to run `seq` on: `name` below the component",
+    "// with the handle given, or that component itself when `name` is \"\".",
+    f"protected function bit [63:0] psslift_seqr(bit [63:0] {HANDLE}, "
+    "string name, string seq);",
+    f"  uvm_component top = pss_uvm_handle #(uvm_component)::get({HANDLE});",
+    "  uvm_component c = top;",
+    "  if (top == null)",
+    "    `uvm_fatal(\"PSSLIFT\", {seq, \" has no UVM component to run in: its PSS \",",
+    "      \"component has no `fullname`, or the bench did not create that component; \",",
+    "      \"see lift-report.md\"})",
+    "  else if (name != \"\") begin",
+    "    c = psslift_below(top, name);",
+    "    if (c == null)",
+    "      `uvm_fatal(\"PSSLIFT\", {seq, \" has no sequencer to run on: no '\", name,",
+    "        \"' in '\", top.get_full_name(), \"'\"})",
+    "  end",
+    "  return pss_uvm_handle_table::to_handle(c);",
+    "endfunction"]
+
+_OPTIONAL = [
+    "",
+    "// `path`, relative to the env given to set_root(), or \"\" when the env did not",
+    "// create that component.",
+    "virtual function string psslift_optional_s(input string path);",
+    "  return psslift_below(get_root(), path) == null ? \"\" : path;",
+    "endfunction"]
+
+_BELOW = [
+    "",
+    "// The component at `path` below `top`, or null.",
+    "protected function uvm_component psslift_below(uvm_component top, string path);",
+    "  string names[$];",
+    "  uvm_split_string(path, \".\", names);",
+    "  foreach (names[i]) begin",
+    "    if (!top.has_child(names[i])) return null;",
+    "    top = top.get_child(names[i]);",
+    "  end",
+    "  return top;",
+    "endfunction"]
+
+
 def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
          header: Tuple[str, ...] = (),
          seqrs: Optional[Mapping[str, str]] = None,
-         root_inst: str = "") -> str:
+         root_inst: str = "", at_root: Collection[str] = (),
+         optional: bool = False) -> str:
     """``<comp>_lift_glue_pkg`` for the concrete sequences of *lift*.
     *seqrs* maps a class placed in a tree component to the UVM name of its
-    sequencer under the ``inst`` it is passed (``components.Placed``).
+    sequencer under the component it is passed (``components.Placed``);
+    *at_root* has the classes placed in the root component. *optional*: the
+    model asks which components the env created (``components.OPTIONAL``).
     *root_inst* is the UVM path of the lifted env, "" when no tree was lifted:
     the import object looks below it, or below ``+psslift.root=``."""
     seqrs = seqrs or {}
@@ -173,7 +229,8 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
             members.append(f"protected {cls} {import_name(cls)}__last;")
         body.append("")
         body += _start_task(s, _seqr(s, by_name), args,
-                            unpassed.get(cls, ()), bool(outs), seqrs.get(cls))
+                            unpassed.get(cls, ()), bool(outs), seqrs.get(cls),
+                            cls in at_root)
         for f in outs:
             last = f"{import_name(cls)}__last"
             ret = sv_type(f.pss_type)
@@ -190,16 +247,13 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
                      "  end",
                      f"  status = {val};",
                      "endtask"]
-    if any(cls in seqrs for cls, _act in lift.classes):
-        body += ["",
-                 "// The component at `path`, a full name in the env the model was lifted",
-                 "// from, looked up in the env given to set_root().",
-                 "protected function bit [63:0] psslift_find(string path);",
-                 f"  string from = \"{root_inst}.\";",
-                 "  if (path.len() > from.len() && path.substr(0, from.len() - 1) == from)",
-                 "    path = path.substr(from.len(), path.len() - 1);",
-                 "  return pss_uvm_find_s(path);",
-                 "endfunction"]
+    leaf = any(by_name[c].body is BodyClass.LEAF for c, _act in lift.classes)
+    if leaf:
+        body += _SEQR
+    if optional:
+        body += _OPTIONAL
+    if leaf or optional:
+        body += _BELOW
 
     pkg, imp = f"{comp}_lift_glue_pkg", f"{comp}_lift_imp"
     out = [f"// {h}" for h in header]

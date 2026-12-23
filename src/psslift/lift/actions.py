@@ -18,9 +18,10 @@ actions, imports and type declarations for them:
   action: its rand fields and constraints, and its activity with each
   ``model.Start`` as ``do <action> [with {...}]`` (``to_activity``); no
   import, exec or lock. Its started classes lift with it.
-- A concrete action calls ``psslift_<cls>(inst, <lifted rand fields in
+- A concrete action calls ``psslift_<cls>(component_h, <lifted rand fields in
   declaration order>)``, then ``psslift_<cls>_get_<f>()`` for each output of
-  a scalar type (sv-api returns one 64-bit word per call).
+  a scalar type (sv-api returns one 64-bit word per call). ``component_h`` is
+  the handle pss-uvm-pkg's ``uvm_component_c`` holds of the UVM component.
 - Import parameters are scalars of at most 64 bits, as sv-api passes them
   (and PSS function parameters cannot be arrays): a fixed array passes one
   parameter per element (``t_fixed_0``...), a struct one per member
@@ -28,7 +29,7 @@ actions, imports and type declarations for them:
   ``ActionsLift.unpassed`` and the glue leaves it to SV ``randomize``.
 - Imports are at file scope (pssc does not take an import inside a
   component), and one call passes at most 16 arguments (pssc's bytecode
-  limit): when ``inst`` and the parameters do not fit, the leading ones go
+  limit): when ``component_h`` and the parameters do not fit, the leading ones go
   first through ``psslift_<cls>_args<k>(...)`` calls of 16 each, and the
   last call starts the sequence.
 - Residual locations print relative to *root* when given.
@@ -49,6 +50,12 @@ from psslift.model import BodyClass, ConstraintBlock, SeqClass, Start
 #: The sequencer resource every lifted action locks (design §6.4).
 SEQR_RESOURCE = "seqr_r"
 SEQR_LOCK = "seqr"
+
+#: pss-uvm-pkg's PSS package, the base of every lifted component in it, and
+#: that base's handle of the UVM component.
+PSS_UVM = "pss_uvm_pkg"
+COMPONENT = "uvm_component_c"
+HANDLE = "component_h"
 
 #: Most arguments pssc passes to one platform call.
 MAX_ARGS = 16
@@ -101,7 +108,7 @@ Arg = Tuple[str, ir.Type, ir.Expr]
 @dataclass(frozen=True)
 class ImportArgs:
     """How a concrete sequence's rand fields reach SV: ``chunks`` go first
-    through ``psslift_<cls>_args<k>`` calls, ``last`` with ``inst`` in the
+    through ``psslift_<cls>_args<k>`` calls, ``last`` with the handle in the
     ``psslift_<cls>`` call; ``unpassed`` names the fields too wide to pass."""
     chunks: Tuple[Tuple[Arg, ...], ...]
     last: Tuple[Arg, ...]
@@ -136,8 +143,9 @@ def lift_actions(seqs: Sequence[SeqClass], *,
                  sequencers: Optional[Mapping[str, str]] = None) -> ActionsLift:
     """The PSS actions for *seqs*. *sequencers* (``psslift.toml``
     ``[sequencer]``) maps a sequence class, or ``"*"`` for any, to the UVM
-    path of its sequencer: such an action passes that path instead of
-    ``comp.inst``; a derived sequence takes its base's entry."""
+    path of its sequencer: such an action passes the handle of the
+    component there instead of ``comp.component_h``; a derived sequence
+    takes its base's entry."""
     by_name = {s.cls: s for s in seqs}
     sequencers = sequencers or {}
     lifted: Dict[str, SeqClass] = {}
@@ -153,7 +161,7 @@ def lift_actions(seqs: Sequence[SeqClass], *,
         while cur is not None and cur.cls not in locked:
             locked.add(cur.cls)
             cur = by_name.get(cur.base) if cur.base else None
-    inst = ir.Member(ir.Ref("comp"), "inst")
+    handle = ir.Member(ir.Ref("comp"), HANDLE)
     actions: List[ir.Action] = []
     imports: List[ir.Import] = []
     decls: Dict[str, object] = {}
@@ -192,13 +200,14 @@ def lift_actions(seqs: Sequence[SeqClass], *,
                 stmts.append(ir.CallStmt(ir.Call(
                     name, tuple(e for _, _, e in chunk))))
             last = plan.last
-            params = (ir.Param("inst", ir.Str()),) + tuple(
+            params = (ir.Param(HANDLE, ir.Chandle()),) + tuple(
                 ir.Param(n, t) for n, t, _ in last)
             imports.append(ir.Import(import_name(s.cls), params))
             path = seqr_path(s, by_name, sequencers)
             stmts.append(ir.CallStmt(ir.Call(
                 import_name(s.cls),
-                (inst if path is None else ir.StrLit(path),)
+                (handle if path is None else
+                 ir.Call("pss_uvm_find", (ir.StrLit(path),)),)
                 + tuple(e for _, _, e in last))))
             for f in outs:
                 g = getter_name(s.cls, f.name)
@@ -285,14 +294,14 @@ def seqr_path(s: SeqClass, by_name: Mapping[str, SeqClass],
 
 def component(name: str, lift: ActionsLift) -> ir.Component:
     """A component holding *lift*'s actions (not its imports, which are at
-    file scope), its sequencer resource and the instance path field (the shape of design §6.4; §6.5 places them)."""
+    file scope) and its sequencer resource (the shape of design §6.4; §6.5
+    places them). Its parent sets ``fullname``, here to the sequencer itself."""
     return ir.Component(
         name,
         resources=(ir.Resource(SEQR_RESOURCE),),
         pools=(ir.Pool(SEQR_RESOURCE, "seqr_p", size=1),),
-        fields=(ir.Field("inst", ir.Str(),
-                         comment="UVM instance path, set by the env (§6.5)"),),
         actions=lift.actions,
+        extends=COMPONENT,
     )
 
 
@@ -302,7 +311,7 @@ def pss_file(lift: ActionsLift, comp: str,
     component *comp*."""
     return ir.PssFile(header=header, enums=lift.enums, structs=lift.structs,
                       imports=lift.imports,
-                      components=(component(comp, lift),))
+                      components=(component(comp, lift),), uses=(PSS_UVM,))
 
 
 def _block(b: ConstraintBlock, root: Optional[str]) -> ir.ConstraintBlock:

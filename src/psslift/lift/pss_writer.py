@@ -39,6 +39,8 @@ def write(f: ir.PssFile) -> str:
     """Return the text of *f*."""
     out: List[str] = [f"// {h}" if h else "//" for h in f.header]
     sections: List[List[str]] = []
+    if f.uses:
+        sections.append([f"import {p}::*;" for p in sorted(f.uses)])
     sections += [_enum(e) for e in _by_name(f.enums)]
     sections += [_struct(s) for s in _by_name(f.structs)]
     if f.imports:
@@ -71,6 +73,8 @@ def type_text(t: ir.Type) -> str:
         return "bool"
     if isinstance(t, ir.Str):
         return "string"
+    if isinstance(t, ir.Chandle):
+        return "chandle"
     if isinstance(t, (ir.EnumRef, ir.StructRef, ir.CompRef)):
         return t.name
     if isinstance(t, ir.Array):
@@ -142,7 +146,8 @@ def _component(c: ir.Component) -> List[str]:
             body.append("")
         body += g
     top = [f"// {c.comment}"] if c.comment else []
-    return [*top, f"component {c.name} {{", *_indent(body), "}"]
+    ext = f" : {c.extends}" if c.extends else ""
+    return [*top, f"component {c.name}{ext} {{", *_indent(body), "}"]
 
 
 def _action(a: ir.Action) -> List[str]:

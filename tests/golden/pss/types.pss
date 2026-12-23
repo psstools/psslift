@@ -7,7 +7,7 @@ struct hdr_s {
     bit[12] len;
 }
 
-import target function void psslift_types_seq(string inst, bit flag, mode_e mode);
+import target function void psslift_types_seq(chandle component_h, bit flag, mode_e mode);
 
 component types_c {
     string inst;  // UVM instance path

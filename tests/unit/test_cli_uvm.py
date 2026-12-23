@@ -153,15 +153,15 @@ def test_env_writes_the_component_tree(lifted_env):
 def test_env_glue_finds_the_sequencer_under_the_agent(lifted_env):
     _, out = lifted_env
     glue = (out / "bench_a_env_c_lift_glue_pkg.sv").read_text()
-    assert "pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_find(" \
-        "{inst, \".seqr\"}));" in glue
+    assert "pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_seqr(" \
+        "component_h, \"seqr\", \"write_seq\"));" in glue
 
 
 def test_env_glue_starts_a_vseq_on_the_virtual_sequencer(lifted_env):
     _, out = lifted_env
     glue = (out / "bench_a_env_c_lift_glue_pkg.sv").read_text()
-    assert "pss_uvm_handle #(bench_a_tb::bench_a_vseqr)::get(psslift_find(" \
-        "{inst, \".vseqr\"}));" in glue
+    assert "pss_uvm_handle #(bench_a_tb::bench_a_vseqr)::get(psslift_seqr(" \
+        "component_h, \"vseqr\", \"vseq_fallback\"));" in glue
     assert "psslift_vseq_mix" not in glue    # compound: no glue task
 
 

@@ -30,12 +30,12 @@ package bus_agent_c_lift_glue_pkg;
       super.new(name);
     endfunction
 
-    virtual task psslift_burst_write_seq(input string inst, input bit [31:0] base_addr, input bit [31:0] wdata, input bit [3:0] tag);
+    virtual task psslift_burst_write_seq(input bit [63:0] component_h, input bit [31:0] base_addr, input bit [31:0] wdata, input bit [3:0] tag);
       bench_a::bus_sequencer seqr;
       bench_a::burst_write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(pss_uvm_find_s(inst));
-      seq = bench_a::burst_write_seq::type_id::create({"psslift_", inst, "_burst_write_seq"});
+      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_seqr(component_h, "", "burst_write_seq"));
+      seq = bench_a::burst_write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_burst_write_seq"});
       if (!seq.randomize() with {
             base_addr == local::base_addr;
             wdata == local::wdata;
@@ -46,12 +46,12 @@ package bus_agent_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_read_seq(input string inst, input bit [31:0] addr);
+    virtual task psslift_read_seq(input bit [63:0] component_h, input bit [31:0] addr);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(pss_uvm_find_s(inst));
-      seq = bench_a::read_seq::type_id::create({"psslift_", inst, "_read_seq"});
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "", "read_seq"));
+      seq = bench_a::read_seq::type_id::create({"psslift_", seqr.get_full_name(), "_read_seq"});
       if (!seq.randomize() with {
             addr == local::addr;
           })
@@ -89,12 +89,12 @@ package bus_agent_c_lift_glue_pkg;
       psslift_types_seq__t_struct_lo = t_struct_lo;
     endtask
 
-    virtual task psslift_types_seq(input string inst, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1);
+    virtual task psslift_types_seq(input bit [63:0] component_h, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::types_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(pss_uvm_find_s(inst));
-      seq = bench_a::types_seq::type_id::create({"psslift_", inst, "_types_seq"});
+      seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "", "types_seq"));
+      seq = bench_a::types_seq::type_id::create({"psslift_", seqr.get_full_name(), "_types_seq"});
       // t_wide: not passed (wider than 64 bits); randomize picks it
       if (!seq.randomize() with {
             t_bit == local::psslift_types_seq__t_bit;
@@ -126,12 +126,12 @@ package bus_agent_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_write_seq(input string inst, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
+    virtual task psslift_write_seq(input bit [63:0] component_h, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
       bench_a::bus_sequencer seqr;
       bench_a::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(pss_uvm_find_s(inst));
-      seq = bench_a::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
+      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_seqr(component_h, "", "write_seq"));
+      seq = bench_a::write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_write_seq"});
       if (!seq.randomize() with {
             base_addr == local::base_addr;
             count == local::count;
@@ -141,6 +141,35 @@ package bus_agent_c_lift_glue_pkg;
       seq_base = seq;
       seq_base.start(seqr);
     endtask
+
+    // The handle of the sequencer to run `seq` on: `name` below the component
+    // with the handle given, or that component itself when `name` is "".
+    protected function bit [63:0] psslift_seqr(bit [63:0] component_h, string name, string seq);
+      uvm_component top = pss_uvm_handle #(uvm_component)::get(component_h);
+      uvm_component c = top;
+      if (top == null)
+        `uvm_fatal("PSSLIFT", {seq, " has no UVM component to run in: its PSS ",
+          "component has no `fullname`, or the bench did not create that component; ",
+          "see lift-report.md"})
+      else if (name != "") begin
+        c = psslift_below(top, name);
+        if (c == null)
+          `uvm_fatal("PSSLIFT", {seq, " has no sequencer to run on: no '", name,
+            "' in '", top.get_full_name(), "'"})
+      end
+      return pss_uvm_handle_table::to_handle(c);
+    endfunction
+
+    // The component at `path` below `top`, or null.
+    protected function uvm_component psslift_below(uvm_component top, string path);
+      string names[$];
+      uvm_split_string(path, ".", names);
+      foreach (names[i]) begin
+        if (!top.has_child(names[i])) return null;
+        top = top.get_child(names[i]);
+      end
+      return top;
+    endfunction
   endclass
 
   // Runs one export of the lifted model (+psslift.export=<action>) on

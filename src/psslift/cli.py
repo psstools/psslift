@@ -184,7 +184,7 @@ def _uvm(args: argparse.Namespace) -> int:
         seqs = resolve(fe, seqs, t, bindings)
         # Placement needs the lift; a [sequencer] entry then only names the
         # sequencer of a class placed in the root (the others find theirs
-        # under their component's inst).
+        # under their component).
         placed = components.components(
             t, actions.lift_actions(seqs, root=root, renames=cfg.rename),
             seqs, bindings).placed
@@ -201,16 +201,20 @@ def _uvm(args: argparse.Namespace) -> int:
         pss = components.pss_file(c, lift, header)
         seqrs = {p.cls: p.seqr for p in c.placed if p.seqr is not None}
         homes = {p.cls: p.comp for p in c.placed}
+        optional = bool(c.imports)
     else:
         lift = actions.lift_actions(seqs, root=root, renames=cfg.rename,
                                      sequencers=cfg.sequencer)
         pss = actions.pss_file(lift, comp, header)
         seqrs = {}
         homes = {}
+        optional = False
     _write(out, f"{comp}_lift.pss", pss_writer.write(pss))
     _write(out, f"{comp}_lift_glue_pkg.sv",
            sv_writer.glue(seqs, lift, comp, header, seqrs,
-                          args.root_inst if args.env else ""))
+                          args.root_inst if args.env else "",
+                          at_root=[k for k, v in homes.items() if v == comp],
+                          optional=optional))
     _write(out, f"{comp}_lift_test.svh",
            sv_writer.host_test(comp, args.test_base, header))
     _write(out, f"{comp}_lift_test_pkg.sv",

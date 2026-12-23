@@ -9,10 +9,18 @@ their ``Binding``s, and returns the PSS components:
 - A class holding one sequencer gets ``resource seqr_r`` and ``pool [1]
   seqr_r seqr_p``; one holding several gets ``<member>_r``/``<member>_p``
   per sequencer member.
-- Every component has ``string inst``, its UVM instance path. The root's
-  ``exec init_down`` sets its own and every descendant's
-  (``agent.inst = "uvm_test_top.env.agent";``), so a class instantiated
-  twice gets two paths. Sub-components are fields named by member.
+- Every component extends pss-uvm-pkg's ``uvm_component_c``, whose
+  ``component_h`` is the handle of the UVM component ``fullname``. The root's
+  ``exec init_down`` sets every descendant's ``fullname``, relative to the env
+  the glue gives to ``set_root`` (``agent.fullname = "agent";``), so a class
+  instantiated twice gets two handles. The root's own stays empty (that env is
+  the root of the lookup and has no relative name), so its ``component_h`` is
+  null, which the glue takes as that env. Sub-components are fields named by
+  member.
+- The lookup happens when the model is created, and a name that finds nothing
+  is fatal. A component the env creates under a condition gets its name through
+  ``psslift_optional_s``, "" when it is not there: only an action that needs it
+  then fails.
 - A chain of lifted actions (a base and the actions extending it) is placed
   in the component holding the sequencer its concrete actions are bound
   to, and its root action locks that sequencer's resource. A chain whose
@@ -27,7 +35,7 @@ their ``Binding``s, and returns the PSS components:
   there: ``comp == this.comp.agent``.
 
 ``Components.placed`` says, per lifted class, the component type and the
-UVM name of the sequencer under ``comp.inst`` (``None`` in the root
+UVM name of the sequencer under that component (``None`` in the root
 fallback), which the glue needs to find the sequencer.
 
 This module is pure: it reads the model and builds ``ir``.
@@ -39,20 +47,22 @@ from dataclasses import dataclass
 from typing import Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
 from psslift.lift import ir
-from psslift.lift.actions import (SEQR_RESOURCE, ActionsLift, short_name,
-                                  to_activity)
+from psslift.lift.actions import (COMPONENT, PSS_UVM, SEQR_RESOURCE,
+                                  ActionsLift, short_name, to_activity)
 from psslift.model import Inst, SeqClass, Start
 from psslift.model.uvm.seqr import Binding
 from psslift.model.uvm.tree import Tree
 from psslift.report import Row
 
-INST_COMMENT = "UVM instance path, set by the root's init_down"
+#: The path given if a component is there, else "" (the glue implements it).
+OPTIONAL = ir.Import("psslift_optional_s", (ir.Param("path", ir.Str()),),
+                     ret=ir.Str(), platform="solve")
 
 
 @dataclass(frozen=True)
 class Placed:
     """Lifted class *cls* is in component *comp*; *seqr* is the UVM name of
-    its sequencer under the component's ``inst`` (``None``: root fallback)."""
+    its sequencer under that component (``None``: root fallback)."""
     cls: str
     comp: str
     seqr: Optional[str]
@@ -64,6 +74,7 @@ class Components:
     root: str = ""
     placed: Tuple[Placed, ...] = ()
     rows: Tuple[Row, ...] = ()
+    imports: Tuple[ir.Import, ...] = ()
 
 
 @dataclass
@@ -166,7 +177,7 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
         comp_cls, member = target if target is not None else (root, None)
         res = SEQR_RESOURCE if member is None else resource(comp_cls, member)
         # A chain bound to one sequencer outside the agents (a virtual
-        # sequencer) runs on it, named under the root's inst.
+        # sequencer) runs on it, named under the root.
         under = t.env.inst_path + "."
         seqr = types[comp_cls].seqrs[member] if member is not None else next(
             (p[len(under):] for p in paths if p and p.startswith(under)),
@@ -183,7 +194,7 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
     # Steer each start of a compound action to its component instance.
     inst_paths = list(_paths(t.env.inst_path, t.env.children, relevant,
                              seqr_paths))
-    names_of = {path: names for names, path in inst_paths}
+    names_of = {path: names for names, path, _ in inst_paths}
     home_of = {p.cls: p.comp for p in placed}
 
     def traverse(here: str, st: Start) -> ir.Traverse:
@@ -219,40 +230,49 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
                            comment=f"created if {ty.conds[m]}"
                            if m in ty.conds else None)
                   for m, c in ty.subs.items()]
-        fields.append(ir.Field("inst", ir.Str(), comment=INST_COMMENT))
         execs: Tuple[ir.Exec, ...] = ()
-        if cls == root:
+        if cls == root and len(inst_paths) > 1:
             execs = (ir.Exec("init_down", tuple(
-                ir.Assign(_ref(names + ("inst",)), ir.StrLit(path))
-                for names, path in _paths(t.env.inst_path, t.env.children,
-                                          relevant, seqr_paths))),)
+                ir.Assign(_ref(names + ("fullname",)),
+                          _fullname(path[len(t.env.inst_path) + 1:], maybe))
+                for names, path, maybe in inst_paths if names)),)
         out.append(ir.Component(
             comp_name(cls),
             resources=tuple(ir.Resource(r) for r, _ in res),
             pools=tuple(ir.Pool(r, p, size=1) for r, p in res),
             fields=tuple(fields),
             actions=tuple(homes.get(cls, ())),
-            execs=execs))
-    return Components(tuple(out), comp_name(root), tuple(placed), tuple(rows))
+            execs=execs,
+            extends=COMPONENT))
+    return Components(
+        tuple(out), comp_name(root), tuple(placed), tuple(rows),
+        (OPTIONAL,) if any(maybe for _, _, maybe in inst_paths) else ())
 
 
 def pss_file(c: Components, lift: ActionsLift,
              header: Tuple[str, ...] = ()) -> ir.PssFile:
     """*c* as one file: *lift*'s types and imports at file scope."""
     return ir.PssFile(header=header, enums=lift.enums, structs=lift.structs,
-                      imports=lift.imports, components=c.components)
+                      imports=lift.imports + c.imports,
+                      components=c.components, uses=(PSS_UVM,))
 
 
 def _paths(top: str, children: Tuple[Inst, ...], relevant: Mapping[str, bool],
-           seqr_paths: Set[str], names: Tuple[str, ...] = ()
-           ) -> Iterator[Tuple[Tuple[str, ...], str]]:
-    """(member names, instance path) of the root and each kept descendant,
-    top-down."""
-    yield names, top
+           seqr_paths: Set[str], names: Tuple[str, ...] = (),
+           maybe: bool = False) -> Iterator[Tuple[Tuple[str, ...], str, bool]]:
+    """(member names, instance path, created under a condition) of the root
+    and each kept descendant, top-down."""
+    yield names, top, maybe
     for c in children:
         if c.path not in seqr_paths and relevant.get(c.path):
             yield from _paths(c.path, c.children, relevant, seqr_paths,
-                              names + (c.member or c.name,))
+                              names + (c.member or c.name,),
+                              maybe or c.cond is not None)
+
+
+def _fullname(path: str, maybe: bool) -> ir.Expr:
+    lit = ir.StrLit(path)
+    return ir.Call(OPTIONAL.name, (lit,)) if maybe else lit
 
 
 def _ref(names: Tuple[str, ...]) -> ir.Expr:

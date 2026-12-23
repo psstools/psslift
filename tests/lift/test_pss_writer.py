@@ -33,7 +33,8 @@ def test_golden_parses_clean(name):
     path = pss_cases.GOLDEN_PSS / f"{name}.pss"
     parser = pssparser.Parser()
     try:
-        parser.parses([(path.name, path.read_text(encoding="utf-8"))])
+        parser.parses([(pss_cases.UVM_PKG.name, pss_cases.UVM_PKG.read_text()),
+                       (path.name, path.read_text(encoding="utf-8"))])
         parser.link()
     except pssparser.ParseException as e:
         pytest.fail(str(e))
