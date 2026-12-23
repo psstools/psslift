@@ -4,8 +4,9 @@ without psslift, and its scoreboard passes them. ``test_env_handle_sequence``:
 a virtual sequence that reaches the bench through its ``env`` handle runs from
 PSS. ``test_settings``: a sequence's plain fields are set from PSS.
 ``test_parallel_transfers``: PSS chooses how many transfers run at once.
-``test_object_contents``: PSS fills the descriptor a sequence holds. Logs stay
-under ``tmp_path``."""
+``test_object_contents``: PSS fills the descriptor a sequence holds.
+``test_channels_from_a_pool``: transfers in a PSS ``parallel``, each on a
+channel from a PSS pool. Logs stay under ``tmp_path``."""
 import os
 import re
 import shutil
@@ -188,6 +189,51 @@ def test_object_contents(tmp_path):
     got = run("poll_a")
     assert {ch for ch, _ in got} > {0, 1} and len({w for _, w in got}) > 2
     assert {ch for ch, _ in run("two_ch_a")} == {0, 1}
+
+
+CHANNELS = """
+extend component dma_env_c {
+    resource dma_channel_r {}
+    pool [4] dma_channel_r channels;
+    bind channels *;
+    // One transfer that holds a channel while it runs.
+    action ch_xfer_a {
+        lock dma_channel_r chan;
+        dma_xfer_seq_a x;
+        constraint (bit[32])x.xfer.ch == chan.instance_id;
+        constraint x.xfer.int_en == 0;
+        activity { x; }
+    }
+    action par2_a { activity { parallel { do ch_xfer_a; do ch_xfer_a; } } }
+    action par4_a {
+        activity { parallel { do ch_xfer_a; do ch_xfer_a; do ch_xfer_a; do ch_xfer_a; } }
+    }
+}
+"""
+
+
+# PSS runs the transfers at once and a pool of its own gives each a channel.
+# The bench reports a channel started while busy (DMA_CHECK).
+def test_channels_from_a_pool(tmp_path):
+    env = _lift(tmp_path, "dma_env_c::dma_xfer_seq_a")
+    with open(tmp_path / "dma_env_c_lift.pss", "a") as f:
+        f.write(CHANNELS)
+
+    def run(export, width):
+        """The channels of each `parallel`, in the order they started."""
+        log = _run(tmp_path, env, export=f"dma_env_c::{export}", count=COUNT)
+        assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+        done, peak = map(int, re.search(
+            r"(\d+) transfers checked, at most (\d+) at once", log).groups())
+        assert done == width * COUNT and peak == width
+        chs = re.findall(r"\[DMA_XFER\] ch=(\d+)", log)
+        # One `parallel` ends before the next starts.
+        groups = [chs[i:i + width] for i in range(0, done, width)]
+        assert all(len(set(g)) == width for g in groups), groups
+        return chs
+
+    assert set(run("par4_a", 4)) == set("0123")
+    assert len(set(run("par2_a", 2))) > 2
 
 
 PROGRAM = """
