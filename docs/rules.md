@@ -256,7 +256,9 @@ Residual items, one per reason:
   them. So the field is not in the action, SV `randomize()` chooses it, and the
   report has a `type` warning. If PSS should choose it all the same, list it
   under `[pass]` in [`psslift.toml`](report.md#psslifttoml) and give it limits
-  in your PSS. A derived class that adds a constraint that lifts gets the field
+  in your PSS. The same holds for the fields of an
+  [object the sequence holds](#actions), listed under the object's class. A
+  derived class that adds a constraint that lifts gets the field
   in its action.
 - **Bodies that do not end.** A body that loops or waits on a field which the
   sequence itself never writes (`while (!stop_req)`, `wait (go)`) ends only when
@@ -368,9 +370,41 @@ assigns settings before `randomize()`, and constraints may read them:
 `n inside {[1:num_ch]}` lifts to `n in [1..num_ch]`. A field with no initial value has the
 default 0. A field that the sequence writes itself (in `new`, `body`, the
 other UVM hooks or what they call) is its own state, not a setting. A public
-field that is a handle, an array, a string, `static`, wider than 64 bits, or
-whose default is not a known constant cannot be set from PSS, and gets a
-`type` warning in the report.
+field that is a handle (but see below), an array, a string, `static`, wider
+than 64 bits, or whose default is not a known constant cannot be set from PSS,
+and gets a `type` warning in the report.
+
+**Objects a sequence holds.** Many sequences take their inputs in an object
+that their user creates, randomizes and assigns (`dma_xfer xfer;`). When the
+sequence only reads such a handle, the action has a `rand` struct of the same
+name, with the object's `rand` fields, settings and constraints, and the glue
+creates a new object for each run, with the contents PSS chose:
+
+```pss
+struct dma_xfer_s {
+    rand bit[3]  ch;
+    rand bit[5]  words;
+    rand bit[32] num_ch;
+    constraint default num_ch == 4;            // a setting of the object
+    constraint c_ch { (bit[32])ch < num_ch; }
+}
+```
+
+You constrain it as any other field, in an action that extends this one or in
+one that runs it:
+
+```pss
+action ch2_a : dma_xfer_seq_a { constraint xfer.ch == 2; }
+action two_ch_a : dma_xfer_seq_a { constraint default xfer.num_ch == 2; }
+```
+
+The class must be a concrete `uvm_object`, registered with the factory, with a
+`rand` field that lifts, and not a component or a sequence. Any other handle
+gets the `type` warning above, and so does a handle inside the object. An
+[activity](#as-activities) does not have the struct, because it does not run
+the body that reads the object. If the bench gives the sequence a particular
+object, for example one that two sequences share, start that sequence from the
+bench: from PSS, every run gets its own.
 
 ## Component tree
 

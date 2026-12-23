@@ -3,8 +3,9 @@
 without psslift, and its scoreboard passes them. ``test_env_handle_sequence``:
 a virtual sequence that reaches the bench through its ``env`` handle runs from
 PSS. ``test_settings``: a sequence's plain fields are set from PSS.
-``test_parallel_transfers``: PSS chooses how many transfers run at once. Logs
-stay under ``tmp_path``."""
+``test_parallel_transfers``: PSS chooses how many transfers run at once.
+``test_object_contents``: PSS fills the descriptor a sequence holds. Logs stay
+under ``tmp_path``."""
 import os
 import re
 import shutil
@@ -157,3 +158,32 @@ def test_parallel_transfers(tmp_path):
     assert COUNT < done < 4 * COUNT and 2 <= peak <= 4
     done, peak, chs = run("par_two_ch_a")
     assert COUNT < done < 2 * COUNT and peak <= 2 and chs == set("01")
+
+
+OBJECTS = """
+extend component dma_env_c {
+    action poll_a : dma_xfer_seq_a { constraint xfer.int_en == 0; }
+    action ch2_a : poll_a { constraint xfer.ch == 2; constraint xfer.words == 5; }
+    action two_ch_a : poll_a { constraint default xfer.num_ch == 2; }
+}
+"""
+
+
+# dma_xfer_seq holds a dma_xfer, an object that its user creates and fills:
+# PSS chooses the contents, and the object's own settings (num_ch).
+def test_object_contents(tmp_path):
+    env = _lift(tmp_path, "dma_env_c::dma_xfer_seq_a")
+    with open(tmp_path / "dma_env_c_lift.pss", "a") as f:
+        f.write(OBJECTS)
+
+    def run(export):
+        log = _run(tmp_path, env, export=f"dma_env_c::{export}", count=COUNT)
+        assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+        got = re.findall(r"\[DMA_XFER\] ch=(\d+) .* words=(\d+)", log)
+        assert len(got) == COUNT
+        return [tuple(map(int, g)) for g in got]
+
+    assert run("ch2_a") == [(2, 5)] * COUNT
+    got = run("poll_a")
+    assert {ch for ch, _ in got} > {0, 1} and len({w for _, w in got}) > 2
+    assert {ch for ch, _ in run("two_ch_a")} == {0, 1}

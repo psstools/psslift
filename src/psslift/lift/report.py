@@ -227,9 +227,12 @@ def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
             for f in s.settings:
                 if handles.get(s.cls) != f.name:
                     add(f.refusal, s.cls)
+                if f.obj is not None and cfg.as_activity(s):
+                    continue             # not filled: in lift.unpassed
                 for n in f.notes:
-                    add(n, s.cls)
-                if f.obj is not None and not cfg.as_activity(s):
+                    add(n, f.declared_in if f.declared_in in actions
+                        else s.cls)
+                if f.obj is not None:
                     for r in _object_rows(f.obj, cfg):
                         add(r, f.obj.cls)
         base = by_name.get(s.base) if s.base else None

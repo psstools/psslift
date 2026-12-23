@@ -124,6 +124,19 @@ The glue implements that import as a task of `<comp>_lift_imp`:
   seq.n_req = n_req;
   void'($cast(seq.gap, int'(gap)));  // an enum
   ```
+- **Objects are created.** For an
+  [object the sequence holds](rules.md#actions) the glue makes one with the
+  factory, assigns its settings and randomizes it with the PSS values pinned,
+  all before the sequence's own `randomize()`. When a constraint of the object
+  refuses the values, the `uvm_error` names the object's class. What the
+  object's `post_randomize` changes, stays changed; the report warns of a field
+  that it writes:
+
+  ```systemverilog
+  seq.xfer = bench_b_seq_pkg::dma_xfer::type_id::create("xfer");
+  seq.xfer.num_ch = xfer_num_ch;
+  if (!seq.xfer.randomize() with { ch == local::xfer_ch; ... })
+  ```
 - **Fields that cannot be passed** (wider than 64 bits, `protected` or `local`, strings, queues) are
   left to the sequence's own randomize; the [lift report](report.md) lists
   each one.

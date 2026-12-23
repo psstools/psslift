@@ -64,7 +64,7 @@ about) or `info` (lifted as intended; nothing to fix):
 | category | for example | fix |
 |---|---|---|
 | `elaboration` | a missing file or a slang error; with `--env`, a child created only under a condition (lifted as always present), in a loop, or under a name psslift cannot read | |
-| `type` | a dynamic-array field (refused); a 4-state field, a field wider than 64 bits, a `protected` or `local` rand field (SV chooses it), a rand field with only residual constraints (SV chooses it), a public non-rand field that PSS cannot set (a handle, an array, no constant default), a `rand_mode(0)` field a derived action inherits as rand (warnings) | `pass`, for the field with only residual constraints |
+| `type` | a dynamic-array field (refused); a 4-state field, a field wider than 64 bits, a `protected` or `local` rand field (SV chooses it), a rand field with only residual constraints (SV chooses it), a public non-rand field that PSS cannot set (most handles, an array, no constant default), a rand field that `post_randomize` writes, a `rand_mode(0)` field a derived action inherits as rand (warnings); an object that the glue creates for a sequence's handle (`info`) | `pass`, for the field with only residual constraints |
 | `constraint` | a constraint item kept residual: SV `randomize` still enforces it, the PSS model does not see it | `residual` |
 | `body` | a reactive sequence left in the bench (`skip`); a sequence that starts other sequences, lifted as one action (`info`); one that loops or waits until another thread sets a field (a warning: the action does not end by itself); with `--activities`, one that also does something outside the [activities table](rules.md#as-activities), such as a `#10`, so it stays one action (a warning: split the sequence to lift its starts) | `skip` |
 | `sequencer` | with `--env`, a sequence with no `p_sequencer`, `start()` call sequencer of its item type or component handle in the tree; a chain whose sequences run on sequencers of more than one component (placed in the root) | `sequencer` |
@@ -123,7 +123,9 @@ activities = true
 
 A block under `[residual]` is hidden from PSS as a whole. If it held the only
 constraint of a field that PSS could see, SV chooses that field from then on, and
-the report says so.
+the report says so. `[residual]` and `[pass]` also take the class of an
+[object that a sequence holds](rules.md#actions), such as
+`"bench_b_seq_pkg::dma_xfer"`; its rows name that class, not the sequence's.
 
 The suggested file has a `[sequencer]` table for each unbound sequence,
 with `"<sequencer path>"` for you to fill in. With `--env`, a `[sequencer]`

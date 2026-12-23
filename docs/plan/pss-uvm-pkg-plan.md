@@ -299,9 +299,10 @@ compiled. 13 error and 78 warning rows:
 
 1. *Silent:* non-rand knobs and handles (`env`, `xfer`, `stop_after`, `poll_clks`,
    `en`, `line`, ...) get no row at all, so `wb_dma_xfer_seq` lifts as an action
-   with no fields and a "lifted" status. (Q3)
+   with no fields and a "lifted" status. (Fixed in Q3: settings are action
+   inputs, an object the sequence only reads is a struct, the rest get a row)
 2. The glue starts the `env`-handle sequences on `uvm_test_top.env`, which is not a
-   sequencer, and never sets `env` or `xfer`. (Q3)
+   sequencer, and never sets `env` or `xfer`. (Fixed in Q3)
 3. A rand field whose constraints are all residual is still chosen by PSS over
    its full range and pinned: `n` of `wb_dma_parallel_vseq` is any 32-bit value,
    but SV needs `n <= num_ch`, so `randomize` almost always fails. Such a field
