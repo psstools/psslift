@@ -27,7 +27,9 @@ make -C docs html
 The [dual-port RAM example](examples/dpram/README.md) walks through a lift
 and a lifted run; [docs/quickstart.md](docs/quickstart.md) shows the same
 with the `psslift` command, and [docs/examples.md](docs/examples.md) lists
-every example.
+every example. For a bench whose tests start virtual sequences through an `env`
+handle, see
+[docs/virtual-sequence-benches.md](docs/virtual-sequence-benches.md).
 
 ```bash
 psslift uvm -f bench.f --uvm packages/uvm/src --env my_env -o lifted

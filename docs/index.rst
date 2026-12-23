@@ -5,9 +5,9 @@ psslift reads a UVM testbench and writes a PSS model of it: the sequences
 become actions, the env becomes the component tree, and the SV glue lets the
 lifted PSS drive the bench's own sequencers.
 
-psslift is under construction. ``psslift uvm`` lifts a bench's sequences
-into PSS actions and runs them on the bench (see the quickstart); the env and
-component tree come in later steps (see the plan below).
+psslift is under construction. ``psslift uvm`` lifts a bench's sequences and
+env into a PSS model and runs it on the bench (see the quickstart). Register
+models are not lifted yet.
 
 .. toctree::
    :maxdepth: 1
@@ -17,6 +17,7 @@ component tree come in later steps (see the plan below).
    examples
    cli
    rules
+   virtual-sequence-benches
    report
    glue
 
