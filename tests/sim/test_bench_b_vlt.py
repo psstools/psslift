@@ -1,7 +1,8 @@
 """Plan Q3 (docs/plan/pss-uvm-pkg-plan.md): Bench B, a bench in the style of
 §3 there, under Verilator. ``test_native``: the bench runs its own sequences
-without psslift, and its scoreboard passes them. Logs stay under
-``tmp_path``."""
+without psslift, and its scoreboard passes them. ``test_env_handle_sequence``:
+a virtual sequence that reaches the bench through its ``env`` handle runs from
+PSS. Logs stay under ``tmp_path``."""
 import os
 import re
 import shutil
@@ -46,3 +47,43 @@ def test_native(tmp_path):
     # Both ways of ending a transfer, and both ways of pacing it, happened.
     assert int(re.search(r"(\d+) interrupts", log).group(1)) > 0
     assert "hs=1" in log and "hs=0" in log and "[HS_ITEM]" in log
+
+
+def _lift(out, export):
+    """Lift Bench B's *export* into *out*; the env to run its flow with."""
+    if shutil.which("verilator", path=_path()) is None:
+        pytest.skip("no verilator")
+    toml = out / "psslift.toml"
+    toml.write_text("")
+    env = dict(os.environ, PATH=_path(), PYTHONPATH=str(ROOT / "src"))
+    lift = subprocess.run(
+        [sys.executable, "-m", "psslift", "uvm",
+         *(str(BENCH / f"bench_b_{f}.sv") for f in ("ral", "env", "seq", "tb")),
+         "--config", str(toml), "--env", "bench_b_env_pkg::dma_env",
+         "--root-inst", "uvm_test_top.env", "--top", "bench_b_top",
+         "--export", export, "--test-base", "bench_b_tb::bench_b_base_test",
+         "--test-import", "bench_b_tb", "-o", str(out)],
+        env=env, capture_output=True, text=True)
+    (out / "lift.log").write_text(lift.stdout + lift.stderr)
+    assert lift.returncode == 0, lift.stderr
+    return env
+
+
+def _run(out, env, **params):
+    """Run the lifted flow with *params* (``-D k=v``); the sim log."""
+    args = [a for k, v in params.items() for a in ("-D", f"{k}={v}")]
+    with open(out / "dfm.log", "a") as f:
+        dfm = subprocess.run([str(BIN / "dfm"), "run", *args, "run"], cwd=out,
+                             env=env, stdout=f, stderr=subprocess.STDOUT,
+                             timeout=900)
+    assert dfm.returncode == 0, f"dfm failed; see {out / 'dfm.log'}"
+    return (out / "rundir" / "dma_env_c_lift.run" / "sim.log").read_text()
+
+
+# dma_vseq_base::pre_body is fatal when `env` is not set, and the sequence
+# reads back what it wrote through env.regs (DMA_CHECK).
+def test_env_handle_sequence(tmp_path):
+    env = _lift(tmp_path, "dma_env_c::dma_word_vseq_a")
+    log = _run(tmp_path, env, count=COUNT)
+    assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+    assert log.count("[DMA_WORD] ch=") == COUNT

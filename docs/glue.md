@@ -114,7 +114,7 @@ The glue implements that import as a task of `<comp>_lift_imp`:
   and the values, and starts the sequence anyway, with the values it had before randomize.
   Array elements and struct members are pinned one by one; enums compare as
   integers.
-- **Fields that cannot be passed** (wider than 64 bits, strings, queues) are
+- **Fields that cannot be passed** (wider than 64 bits, `protected` or `local`, strings, queues) are
   left to the sequence's own randomize; the [lift report](report.md) lists
   each one.
 

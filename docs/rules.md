@@ -244,7 +244,7 @@ Residual items, one per reason:
   [an option](#virtual-sequences).
 - **Inheritance mirrors SV.** Each user base class of a lifted sequence gets
   an action too, and the derived action extends it. A base that is never
-  started itself is `abstract`. An action declares only the fields and
+  started itself, such as one with no `body()`, is `abstract`. An action declares only the fields and
   constraint blocks its base does not already have; a block of the same name
   overrides the base's, as in SV.
 - **Left-out fields.** A rand field whose type did not lift, or that
@@ -342,8 +342,8 @@ sits in the agent it runs on and a test can steer it to one instance.
 Without `--env`, every action goes into one component (`--comp`).
 
 - **Which classes become components.** One component type `<class>_c` per
-  UVM component class that is an agent, holds a sequencer, or has children
-  that do. Drivers, monitors and scoreboards are left out. The root is the
+  UVM component class that is an agent, holds a sequencer, is reached by a
+  virtual sequence's handle (below), or has children that do. Drivers, monitors and scoreboards are left out. The root is the
   `--env` class, `<env>_c`; each child is a field named after its member.
 - **No sequencer resources.** psslift writes no PSS resource, pool or lock
   for a sequencer; [UVM schedules it](#actions). If a scenario must not run
@@ -360,8 +360,15 @@ Without `--env`, every action goes into one component (`--comp`).
   actions extending it) goes into the component holding the sequencer its
   concrete sequences are bound to: through `p_sequencer`, the `start()`
   calls in the bench, the sequencer of the item type, or `psslift.toml`.
+- **Sequences with a component handle.** A virtual sequence that runs on no
+  sequencer and has a public handle to a component of the tree
+  (`dma_env env;`), its own or a base's, goes into that component's type.
+  The glue sets the handle to the component the action runs in, before
+  `randomize()`, and starts the sequence on `null`. If it has several such
+  handles, the one nearest the root is set and the others get a `sequencer`
+  row.
 - **Root fallback.** A chain that is unbound, bound to a sequencer outside
-  the tree, or bound to sequencers of more than one component goes into the
+  the tree, or bound to sequencers or handles of more than one component goes into the
   root. Each such chain has a `sequencer` row in the [report](report.md).
   Only these root-placed classes use a `[sequencer]` entry of `psslift.toml`
   for their path; the others find their sequencer under their component.

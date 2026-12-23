@@ -64,10 +64,10 @@ about) or `info` (lifted as intended; nothing to fix):
 | category | for example | fix |
 |---|---|---|
 | `elaboration` | a missing file or a slang error; with `--env`, a child created only under a condition (lifted as always present), in a loop, or under a name psslift cannot read | |
-| `type` | a dynamic-array field (refused); a 4-state field, a field wider than 64 bits, a `rand_mode(0)` field a derived action inherits as rand (warnings) | |
+| `type` | a dynamic-array field (refused); a 4-state field, a field wider than 64 bits, a `protected` or `local` rand field (SV chooses it), a `rand_mode(0)` field a derived action inherits as rand (warnings) | |
 | `constraint` | a constraint item kept residual: SV `randomize` still enforces it, the PSS model does not see it | `residual` |
 | `body` | a reactive sequence left in the bench (`skip`); a sequence that starts other sequences, lifted as one action (`info`); with `--activities`, one that also does something outside the [activities table](rules.md#as-activities), such as a `#10`, so it stays one action (a warning: split the sequence to lift its starts) | `skip` |
-| `sequencer` | with `--env`, a sequence with no `p_sequencer`, `start()` call or sequencer of its item type in the tree; a chain whose sequences run on sequencers of more than one component (placed in the root) | `sequencer` |
+| `sequencer` | with `--env`, a sequence with no `p_sequencer`, `start()` call sequencer of its item type or component handle in the tree; a second component handle, which nothing sets; a chain whose sequences run on sequencers of more than one component (placed in the root) | `sequencer` |
 | `override` | with `--env`, a factory override that changes a component's kind, or a sequence's rand fields (lifted actions keep the original's), or whose types are not read from the text | |
 | `reg` | register models (later) | |
 

@@ -13,7 +13,8 @@ For each class ``classes.user_classes`` classifies as a sequence:
 - ``outputs``: public non-rand user properties that ``body`` writes before it
   reads them (a straight-line scan in statement order; branches are not
   told apart).
-- ``body``: ``abstract`` for a virtual class; ``reactive`` when ``body``
+- ``body``: ``abstract`` for a virtual class, and for one with no ``body`` of
+  its own or from a base other than UVM's empty one; ``reactive`` when ``body``
   has a ``forever``, or calls ``get_response``/``peek`` in a loop that
   does not call ``start``; ``compositional`` when ``model/bodies.py``
   finds it compound and ``activity.py`` lifts its activity; else ``leaf``.
@@ -61,7 +62,7 @@ def _seq_class(fe: Any, ci: ClassInfo) -> SeqClass:
     chain = list(_user_chain(ci.symbol))          # the class, then user bases
     body_sub = _find_sub(chain, "body")
     fields = _rand_fields(fe, chain)
-    if ci.abstract:
+    if ci.abstract or not _has_body(ci.symbol):
         kind = BodyClass.ABSTRACT
     elif body_sub is not None and _is_reactive(body_sub.body):
         kind = BodyClass.REACTIVE
@@ -148,6 +149,23 @@ def _find_sub(chain: List[Any], name: str) -> Optional[Any]:
     return None
 
 
+#: UVM's sequence classes whose ``body`` does nothing.
+_NO_BODY = ("uvm_sequence", "uvm_sequence_base")
+
+
+def _has_body(cls: Any) -> bool:
+    """Whether *cls* or a base has a ``body`` that does something: an
+    ``extern`` one, or one of a UVM library sequence, counts."""
+    for c in (cls, *_ancestors(cls)):
+        if _package_of(c) == UVM_PKG and str(c.name) in _NO_BODY:
+            return False
+        if any(str(m.name) == "body" for k in (SymbolKind.Subroutine,
+                                               SymbolKind.MethodPrototype)
+               for m in _own(c, k)):
+            return True
+    return False
+
+
 def _item_type(cls: Any) -> Optional[str]:
     for base in _ancestors(cls):
         if _package_of(base) == UVM_PKG and str(base.name) == "uvm_sequence":
@@ -196,7 +214,8 @@ def _rand_fields(fe: Any, chain: List[Any]) -> Tuple[RandField, ...]:
                 name=str(m.name), sv_type=str(m.type),
                 declared_in=str(cls.lexicalPath), rand_mode=mode, loc=loc,
                 disabled=str(m.name) in disabled, pss_type=tl.type,
-                pss_decls=tl.decls, notes=notes, refusal=tl.refusal)
+                pss_decls=tl.decls, notes=notes, refusal=tl.refusal,
+                hidden=m.visibility != ast.Visibility.Public)
     return tuple(fields.values())
 
 

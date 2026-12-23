@@ -199,7 +199,8 @@ def _uvm(args: argparse.Namespace) -> int:
         by_name = {s.cls: s for s in seqs}
         fallback = {p.cls: actions.seqr_path(by_name[p.cls], by_name,
                                              cfg.sequencer)
-                    for p in placed if p.seqr is None and p.cls in by_name}
+                    for p in placed if p.seqr is None and not p.handle
+                    and p.cls in by_name}
         lift = actions.lift_actions(
             seqs, root=root, renames=cfg.rename,
             sequencers={c: v for c, v in fallback.items() if v is not None})
@@ -209,6 +210,7 @@ def _uvm(args: argparse.Namespace) -> int:
         pss = components.pss_file(c, lift, header)
         seqrs = {p.cls: p.seqr for p in c.placed if p.seqr is not None}
         homes = {p.cls: p.comp for p in c.placed}
+        handles = {p.cls: p.handle for p in c.placed if p.handle}
         optional = bool(c.imports)
     else:
         lift = actions.lift_actions(seqs, root=root, renames=cfg.rename,
@@ -216,13 +218,14 @@ def _uvm(args: argparse.Namespace) -> int:
         pss = actions.pss_file(lift, comp, header)
         seqrs = {}
         homes = {}
+        handles = {}
         optional = False
     _write(out, f"{comp}_lift.pss", pss_writer.write(pss))
     _write(out, f"{comp}_lift_glue_pkg.sv",
            sv_writer.glue(seqs, lift, comp, header, seqrs,
                           args.root_inst if args.env else "",
                           at_root=[k for k, v in homes.items() if v == comp],
-                          optional=optional))
+                          optional=optional, handles=handles))
     _write(out, f"{comp}_lift_test.svh",
            sv_writer.host_test(comp, args.test_base, header))
     _write(out, f"{comp}_lift_test_pkg.sv",

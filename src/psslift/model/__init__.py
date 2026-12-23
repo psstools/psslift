@@ -52,7 +52,8 @@ class RandField:
     ``pss_type`` is the PSS type (``model/types.py``, design §6.2), with
     the enum/struct declarations it uses in ``pss_decls``; or ``refusal``
     (a ``type`` report row) says why there is none. ``notes`` are warning
-    rows: 4-state, ``randc``, wide, string.
+    rows: 4-state, ``randc``, wide, string. ``hidden``: ``protected`` or
+    ``local``, so the glue cannot name it.
     """
     name: str
     sv_type: str
@@ -64,6 +65,7 @@ class RandField:
     pss_decls: Tuple[object, ...] = ()
     notes: Tuple[Row, ...] = ()
     refusal: Optional[Row] = None
+    hidden: bool = False
 
 
 @dataclass(frozen=True)

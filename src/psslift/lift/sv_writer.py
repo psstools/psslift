@@ -45,9 +45,9 @@ from __future__ import annotations
 from typing import Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.lift import ir
-from psslift.lift.actions import (ARGS_ID, HANDLE, SEQ_ID, ActionsLift, Arg,
-                                  getter_name, import_args, import_name,
-                                  scalar_outputs, short_name)
+from psslift.lift.actions import (_HIDDEN, _WIDE, ARGS_ID, HANDLE, SEQ_ID,
+                                  ActionsLift, Arg, getter_name, import_args,
+                                  import_name, scalar_outputs, short_name)
 from psslift.model import BodyClass, SeqClass
 
 #: The generic sequencer type when a sequence declares no ``p_sequencer``.
@@ -129,6 +129,12 @@ def _fmt(t: ir.Type) -> str:
 _ID = sv_type(ir.Chandle())
 _SENT = "psslift_sent"
 
+#: Why a field is not passed, in a comment of the glue.
+_UNPASSED = {_WIDE: "wider than 64 bits", _HIDDEN: "protected or local"}
+
+#: The task variable with the component a virtual sequence's handle is set to.
+_OWNER = "psslift_comp"
+
 
 def _stash(cls: str) -> str:
     """The member with the values sent ahead of *cls*, by id."""
@@ -158,7 +164,7 @@ def _seqr(s: SeqClass, by_name: Dict[str, SeqClass]) -> str:
 
 def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
                 has_outs: bool, sub: Optional[str] = None,
-                at_root: bool = False) -> List[str]:
+                at_root: bool = False, env: str = "") -> List[str]:
     cls, short = s.cls, short_name(s.cls)
     pinned: List[Tuple[Arg, str]] = \
         [(a, f"{_SENT}.{a[0]}") for chunk in args.chunks for a in chunk] + \
@@ -166,7 +172,7 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
     params = [(_ID, HANDLE)] + ([(_ID, ARGS_ID)] if args.chunks else []) + \
         [(sv_type(t), n) for n, t, _ in args.last]
     out = [_proto("task", import_name(cls), params, _ID if has_outs else None),
-           f"  {seqr} seqr;",
+           f"  uvm_component {_OWNER};" if env else f"  {seqr} seqr;",
            f"  {cls} seq;",
            "  uvm_sequence_base seq_base;  // a field named start hides seq.start"]
     if args.chunks:
@@ -181,15 +187,23 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
                 "  end",
                 f"  {_SENT} = {_stash(cls)}[{ARGS_ID}];",
                 f"  {_stash(cls)}.delete({ARGS_ID});"]
-    if sub and at_root:
+    if (sub or env) and at_root:
         out += [f"  if ({HANDLE} == 0)  // the root component is the env itself",
                 f"    {HANDLE} = pss_uvm_handle_table::to_handle(get_root());"]
-    out += [f"  seqr = pss_uvm_handle #({seqr})::get("
+    run = _OWNER if env else "seqr"
+    out += [f"  {run} = pss_uvm_handle #({'uvm_component' if env else seqr})::get("
             f"psslift_seqr({HANDLE}, \"{sub or ''}\", \"{short}\"));",
-            "  if (seqr == null) return;  // the fatal is out; $finish may return",
+            f"  if ({run} == null) return;  // the fatal is out; $finish may return",
             f"  seq = {cls}::type_id::create("
-            f"{{\"psslift_\", seqr.get_full_name(), \"_{short}\"}});"]
-    out += [f"  // {f}: not passed (wider than 64 bits); randomize picks it"
+            f"{{\"psslift_\", {run}.get_full_name(), \"_{short}\"}});"]
+    if env:
+        out += [f"  if (!$cast(seq.{env}, {_OWNER})) begin",
+                f"    `uvm_fatal(\"PSSLIFT\", {{\"{short}: '\", "
+                f"{_OWNER}.get_full_name(), \"' is not of the class of its "
+                f"handle `{env}`\"}})",
+                "    return;",
+                "  end"]
+    out += [f"  // {f}; randomize picks it"
             for f in unpassed]
     if pinned:
         out.append("  if (!seq.randomize() with {")
@@ -202,7 +216,8 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
     else:
         out.append("  if (!seq.randomize())")
         out.append(f"    `uvm_error(\"PSSLIFT\", \"{short} failed to randomize\")")
-    out += ["  seq_base = seq;", "  seq_base.start(seqr);"]
+    out += ["  seq_base = seq;", "  seq_base.start(null);" if env
+            else "  seq_base.start(seqr);"]
     if has_outs:
         out += ["  status = ++psslift_id;", f"  {_runs(cls)}[status] = seq;"]
     out.append("endtask")
@@ -256,20 +271,25 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
          header: Tuple[str, ...] = (),
          seqrs: Optional[Mapping[str, str]] = None,
          root_inst: str = "", at_root: Collection[str] = (),
-         optional: bool = False) -> str:
+         optional: bool = False,
+         handles: Optional[Mapping[str, str]] = None) -> str:
     """``<comp>_lift_glue_pkg`` for the concrete sequences of *lift*.
     *seqrs* maps a class placed in a tree component to the UVM name of its
     sequencer under the component it is passed (``components.Placed``);
     *at_root* has the classes placed in the root component. *optional*: the
     model asks which components the env created (``components.OPTIONAL``).
+    *handles* maps a virtual sequence that runs on no sequencer to its member
+    for the component it is passed.
     *root_inst* is the UVM path of the lifted env, "" when no tree was lifted:
     the import object looks below it, or below ``+psslift.root=``."""
     seqrs = seqrs or {}
+    handles = handles or {}
     by_name = {s.cls: s for s in seqs}
     decls = {d.name: d for d in lift.structs}
     unpassed: Dict[str, List[str]] = {}
-    for c, f, _why in lift.unpassed:
-        unpassed.setdefault(c, []).append(f)
+    for c, f, why in lift.unpassed:
+        unpassed.setdefault(c, []).append(
+            f"{f}: not passed ({_UNPASSED[why]})")
     members: List[str] = []
     body: List[str] = []
     for cls, _act in lift.classes:
@@ -301,7 +321,7 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
         body.append("")
         body += _start_task(s, _seqr(s, by_name), args,
                             unpassed.get(cls, ()), bool(outs), seqrs.get(cls),
-                            cls in at_root)
+                            cls in at_root, handles.get(cls, ""))
         for f in outs:
             run = f"{_runs(cls)}[{SEQ_ID}]"
             ret = sv_type(f.pss_type)

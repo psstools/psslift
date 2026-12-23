@@ -108,6 +108,7 @@ def getter_name(cls: str, field: str) -> str:
 
 
 _WIDE = "§6.4: wider than the 64 bits sv-api passes"
+_HIDDEN = "§6.4: protected or local in its class"
 
 #: One import parameter: its name, PSS type and the field part it passes
 #: (``t_fixed_0``, ``bit[8]``, ``t_fixed[0]``).
@@ -119,7 +120,8 @@ class ImportArgs:
     """How a concrete sequence's rand fields reach SV: ``chunks`` go first
     through ``psslift_<cls>_args<k>`` calls (from the second on with the id the
     first returned), ``last`` with the handle, and that id if there are
-    chunks, in the ``psslift_<cls>`` call; ``unpassed`` names the fields too wide to pass."""
+    chunks, in the ``psslift_<cls>`` call; ``unpassed`` names the fields that
+    are too wide, or that the glue cannot name (``RandField.hidden``)."""
     chunks: Tuple[Tuple[Arg, ...], ...]
     last: Tuple[Arg, ...]
     unpassed: Tuple[str, ...] = ()
@@ -133,7 +135,8 @@ def import_args(s: SeqClass, decls: Mapping[str, object]) -> ImportArgs:
     for f in s.rand_fields:
         if f.pss_type is None or f.disabled:
             continue
-        parts = _flatten(f.name, f.pss_type, ir.Ref(f.name), decls)
+        parts = None if f.hidden else \
+            _flatten(f.name, f.pss_type, ir.Ref(f.name), decls)
         if parts is None:
             wide.append(f.name)
         else:
@@ -202,7 +205,9 @@ def lift_actions(seqs: Sequence[SeqClass], *,
         execs: Tuple[ir.Exec, ...] = ()
         if s.body is BodyClass.LEAF:
             plan = import_args(s, decls)
-            unpassed += [(s.cls, f, _WIDE) for f in plan.unpassed]
+            hidden = {f.name for f in s.rand_fields if f.hidden}
+            unpassed += [(s.cls, f, _HIDDEN if f in hidden else _WIDE)
+                         for f in plan.unpassed]
             stmts: List[ir.Stmt] = []
             args_id = (ir.Param(ARGS_ID, ir.Chandle()),)
             for k, chunk in enumerate(plan.chunks):

@@ -26,6 +26,8 @@ their ``Binding``s, and returns the PSS components:
   virtual sequencer), or bound to sequencers of more than one component
   type or member goes into the root component; the last case gets a
   ``sequencer`` row (unbound ones already have theirs from ``seqr.bind``).
+- A chain bound to a component handle (``Binding.how`` ``handle``) goes into
+  the component type of that handle, which is kept even with no sequencer.
 - A chain of compound actions only (no leaf) goes into the root
   component. Each ``do`` in its activity names the started action
   with its component type (``bus_agent_c::write_seq_a``) and, when the
@@ -60,10 +62,12 @@ OPTIONAL = ir.Import("psslift_optional_s", (ir.Param("path", ir.Str()),),
 @dataclass(frozen=True)
 class Placed:
     """Lifted class *cls* is in component *comp*; *seqr* is the UVM name of
-    its sequencer under that component (``None``: root fallback)."""
+    its sequencer (or, for a sequence with a component *handle*, of that
+    component) under *comp* (``None``: *comp* itself, or root fallback)."""
     cls: str
     comp: str
     seqr: Optional[str]
+    handle: str = ""
 
 
 @dataclass(frozen=True)
@@ -92,21 +96,27 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
     """The PSS components for tree *t* holding *lift*'s actions."""
     seqr_paths = {m.path for a in t.agents for m in a.sequencers}
     agent_cls = {a.cls for a in t.agents}
+    handled = {p for b in bindings.values() if b.how == "handle"
+               for p in b.paths}
     relevant: Dict[str, bool] = {}
 
     def keep(i: Inst) -> bool:
         if i.path not in relevant:
-            relevant[i.path] = i.cls in agent_cls or any(
+            relevant[i.path] = i.cls in agent_cls or i.path in handled or any(
                 c.path in seqr_paths or keep(c) for c in i.children)
         return relevant[i.path]
 
     # Component types, and where each sequencer instance lives.
     types: Dict[str, _Type] = {}
-    where: Dict[str, Tuple[str, str]] = {}       # seqr path -> (cls, member)
+    # seqr path -> (cls, member); a handle's component -> (cls, None)
+    where: Dict[str, Tuple[str, Optional[str]]] = {}
     owner: Dict[str, Tuple[str, str]] = {}       # seqr path -> (inst, cls)
 
     def visit(cls: str, path: str, children: Tuple[Inst, ...]) -> None:
         ty = types.setdefault(cls, _Type(cls, {}, {}, {}))
+        if path in handled:
+            where[path] = (cls, None)
+            owner[path] = (path, cls)
         for c in children:
             member = c.member or c.name
             if c.path in seqr_paths:
@@ -145,7 +155,7 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
                 homes.setdefault(root, []).append(by_action[lifted[cls]])
                 placed.append(Placed(cls, comp_name(root), None))
             continue
-        targets: Set[Optional[Tuple[str, str]]] = set()
+        targets: Set[Optional[Tuple[str, Optional[str]]]] = set()
         paths: Set[Optional[str]] = set()
         for cls in members:
             if by_action[lifted[cls]].abstract:
@@ -163,7 +173,7 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
                 rows.append(Row(
                     "sequencer",
                     f"{short_name(head)}: its sequences run on sequencers "
-                    f"of more than one component; placed in "
+                    f"or handles of more than one component; placed in "
                     f"{comp_name(root)}", severity="warning",
                     loc=by_name[head].loc if head in by_name else None))
         comp_cls, member = target if target is not None else (root, None)
@@ -175,7 +185,15 @@ def components(t: Tree, lift: ActionsLift, seqs: Tuple[SeqClass, ...],
             None) if len(paths) == 1 else None
         for cls in members:
             homes.setdefault(comp_cls, []).append(by_action[lifted[cls]])
-            placed.append(Placed(cls, comp_name(comp_cls), seqr))
+            b = bindings.get(cls)
+            if b is None or b.how != "handle":
+                placed.append(Placed(cls, comp_name(comp_cls), seqr))
+                continue
+            # In the root for want of one component: its own, if there is one.
+            sub = b.paths[0][len(under):] if target is None \
+                and len(b.paths) == 1 else ""
+            placed.append(Placed(cls, comp_name(comp_cls), sub or None,
+                                 b.handle))
 
     # Steer each start of a compound action to its component instance.
     inst_paths = list(_paths(t.env.inst_path, t.env.children, relevant,

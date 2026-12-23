@@ -21,7 +21,14 @@ rule that finds any:
    from it. Anything else (a handle from ``config_db``, a function's
    result) is not read.
 4. Its item type: every sequencer whose ``REQ`` is the sequence's (``item``).
-5. ``psslift.toml`` ``[sequencer]`` ``"*"`` (``toml``).
+   Not for UVM's own item class, which says nothing, when rule 5 applies.
+5. None: a virtual sequence that reaches the bench through a component handle
+   (``dma_env env;``) and is started on ``null`` (``handle``). ``paths`` are
+   then the instances of the handle's class, and ``handle`` its name. Read
+   are public, non-rand members of the sequence and its user bases. Of
+   several, the one nearest the root is taken; the others get a row, as
+   nothing sets them.
+6. ``psslift.toml`` ``[sequencer]`` ``"*"`` (``toml``).
 
 A sequence with no binding of its own takes its nearest user base's. One
 that is still unbound gets a ``sequencer`` row, whose fix is the
@@ -44,13 +51,16 @@ from pyslang.ast import SymbolKind, VisitAction
 from psslift.model import BodyClass, Inst, SeqClass, Start
 from psslift.report import Row
 from psslift.model.uvm.classes import ClassInfo, UvmKind, user_classes
-from psslift.model.uvm.sequences import _own, _user_chain
+from psslift.model.uvm.sequences import _own, _rand_mode, _user_chain
 from psslift.model.uvm.tree import Tree
 
 #: What a sequence's own ``start`` argument can be, to run on the sequencer
 #: the sequence itself runs on.
 _OWN_SEQUENCER = ("", "null", "m_sequencer", "get_sequencer()", "p_sequencer",
                   "this.m_sequencer", "this.p_sequencer", "this.get_sequencer()")
+
+#: The item class of a ``uvm_sequence`` with no parameter.
+_ANY_ITEM = "uvm_pkg::uvm_sequence_item"
 
 #: Bound on passes over sequences' own start calls (nesting depth).
 MAX_PASSES = 8
@@ -60,10 +70,12 @@ MAX_PASSES = 8
 class Binding:
     """The sequencer instance paths sequence *cls* runs on and the rule
     that found them (``toml``, ``p_sequencer``, ``start``, ``item``,
-    ``base``; ``""`` when unbound)."""
+    ``base``; ``""`` when unbound). For ``handle``, *paths* are the components
+    that its member *handle* may be, and it runs on no sequencer."""
     cls: str
     paths: Tuple[str, ...]
     how: str
+    handle: str = ""
 
 
 @dataclass(frozen=True)
@@ -90,6 +102,11 @@ def bind(fe: Any, seqs: Sequence[SeqClass], t: Tree, *,
     def is_a(cls: str, base: str) -> bool:
         ci = by_path.get(cls)
         return cls == base or (ci is not None and base in ci.bases)
+
+    insts = [(t.env.inst_path, t.env.cls)] + \
+        [(i.path, i.cls) for i in _iter(t.env.children)]
+    handles = {s.cls: _component_handles(by_path.get(s.cls), insts, is_a)
+               for s in seqs}
 
     def chain(s: SeqClass) -> Iterator[SeqClass]:
         cur: Optional[SeqClass] = s
@@ -129,7 +146,8 @@ def bind(fe: Any, seqs: Sequence[SeqClass], t: Tree, *,
         if hit is not None:
             return Binding(s.cls, tuple(started[hit.cls]),
                            "start" if hit is s else "base")
-        if s.item_type:
+        if s.item_type and not (handles[s.cls]
+                                and s.item_type == _ANY_ITEM):
             paths = tuple(m.path for m in seqrs if m.item_type == s.item_type)
             if paths:
                 return Binding(s.cls, paths, "item")
@@ -152,7 +170,16 @@ def bind(fe: Any, seqs: Sequence[SeqClass], t: Tree, *,
                             grew |= _add(started, c, p)
         if not grew:
             break
+    unset: List[Row] = []
     for s in seqs:
+        if not out[s.cls].paths and handles[s.cls]:
+            (name, paths), *more = handles[s.cls]
+            out[s.cls] = Binding(s.cls, paths, "handle", name)
+            unset += [Row(
+                "sequencer", f"{s.cls} is given its component handle `{name}`; "
+                f"nothing sets its handle `{n}`: set it in the sequence",
+                s.loc, severity="warning") for n, _p in more
+                if s.body is not BodyClass.ABSTRACT]
         if not out[s.cls].paths and "*" in sequencers:
             out[s.cls] = Binding(s.cls, (sequencers["*"],), "toml")
 
@@ -162,7 +189,27 @@ def bind(fe: Any, seqs: Sequence[SeqClass], t: Tree, *,
             s.loc, severity="warning",
             fix=f"sequencer.{json.dumps(s.cls)} = \"<sequencer path>\"")
         for s in seqs if not out[s.cls].paths)
-    return out, rows
+    return out, rows + tuple(unset)
+
+
+def _component_handles(ci: Optional[ClassInfo], insts: List[Tuple[str, str]],
+                       is_a: Any) -> List[Tuple[str, Tuple[str, ...]]]:
+    """(member, instance paths) of each public, non-rand handle of *ci* and
+    its user bases whose class has instances in *insts* (path, class), the
+    one nearest the root first."""
+    found: Dict[str, Tuple[str, ...]] = {}
+    for c in reversed(_chain_syms(ci)):
+        for m in _own(c, SymbolKind.ClassProperty):
+            if not m.type.isClass or str(m.name) == "p_sequencer" \
+                    or m.visibility != ast.Visibility.Public \
+                    or _rand_mode(m) is not None:
+                continue
+            cls = str(m.type.canonicalType.lexicalPath)
+            paths = tuple(p for p, i in insts if is_a(i, cls))
+            if paths:
+                found[str(m.name)] = paths
+    return sorted(found.items(),
+                  key=lambda f: min(p.count(".") for p in f[1]))
 
 
 def _add(d: Dict[str, List[str]], cls: str, path: str) -> bool:
