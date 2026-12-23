@@ -65,6 +65,7 @@ def _seq_class(fe: Any, ci: ClassInfo) -> SeqClass:
     chain = list(_user_chain(ci.symbol))          # the class, then user bases
     body_sub = _find_sub(chain, "body")
     fields = _rand_fields(fe, chain)
+    settings = _settings(fe, chain)
     if ci.abstract or not _has_body(ci.symbol):
         kind = BodyClass.ABSTRACT
     elif body_sub is not None and _is_reactive(body_sub.body):
@@ -83,7 +84,7 @@ def _seq_class(fe: Any, ci: ClassInfo) -> SeqClass:
         item_type=_item_type(ci.symbol),
         p_sequencer=_p_sequencer(chain),
         rand_fields=fields,
-        constraints=_constraints(fe, chain, fields),
+        constraints=_constraints(fe, chain, fields, settings),
         outputs=_outputs(fe, chain, body_sub),
         body=kind,
         response=body_sub is not None
@@ -91,7 +92,8 @@ def _seq_class(fe: Any, ci: ClassInfo) -> SeqClass:
         compound=compound,
         body_refusal=refusal,
         activity=activity,
-        settings=_settings(fe, chain),
+        settings=settings,
+        endless=_endless(fe, chain, body_sub),
     )
 
 
@@ -247,8 +249,10 @@ def _rand_mode_off(body: Any) -> Set[str]:
 
 
 def _constraints(fe: Any, chain: List[Any],
-                 fields: Tuple[RandField, ...]) -> Tuple[ConstraintBlock, ...]:
-    by_name = {f.name: f for f in fields}
+                 fields: Tuple[RandField, ...], settings: Tuple[Field, ...]
+                 ) -> Tuple[ConstraintBlock, ...]:
+    by_name: Dict[str, Any] = {f.name: f for f in fields}
+    by_name.update((f.name, f) for f in settings if f.default is not None)
     toggled: Set[str] = set()
     for cls in chain:
         for sub in _own(cls, SymbolKind.Subroutine):
@@ -422,6 +426,77 @@ def _own_writes(chain: List[Any]) -> Set[str]:
             seen.add(key)
             sub.body.visit(visit)
     return out
+
+
+def _endless(fe: Any, chain: List[Any], body_sub: Any) -> Optional[Row]:
+    """The row for a loop or ``wait`` of the body whose condition reads only
+    fields that the sequence never writes, so that only another thread can
+    end it. A loop that something else may leave (``break``, ``return``) is
+    not reported."""
+    if body_sub is None or body_sub.body is None:
+        return None
+    mine = _own_writes(chain)
+    found: List[Row] = []
+
+    def frozen(cond: Any) -> Tuple[str, ...]:
+        """The fields *cond* reads, or () when it reads anything else."""
+        names: Dict[str, None] = {}
+        other = [False]
+
+        def visit(x: Any) -> Any:
+            if isinstance(x, (ast.CallExpression, ast.MemberAccessExpression,
+                              ast.HierarchicalValueExpression)):
+                other[0] = True
+            elif isinstance(x, ast.NamedValueExpression):
+                if x.symbol.kind == SymbolKind.ClassProperty \
+                        and str(x.symbol.name) not in mine:
+                    names[str(x.symbol.name)] = None
+                elif x.symbol.kind not in (SymbolKind.Parameter,
+                                           SymbolKind.EnumValue):
+                    other[0] = True
+            return VisitAction.Advance
+
+        cond.visit(visit)
+        return () if other[0] else tuple(names)
+
+    def leaves(x: Any) -> bool:
+        """Whether loop body *x* has a way out that does not wait for the
+        same kind of field."""
+        out = [False]
+
+        def visit(y: Any) -> Any:
+            if isinstance(y, ast.ConditionalStatement) and y.ifFalse is None \
+                    and all(frozen(c.expr) for c in y.conditions):
+                return VisitAction.Skip
+            if isinstance(y, (ast.BreakStatement, ast.ReturnStatement,
+                              ast.DisableStatement)):
+                out[0] = True
+            return VisitAction.Advance
+
+        x.visit(visit)
+        return out[0]
+
+    def visit(x: Any) -> Any:
+        if isinstance(x, (ast.WhileLoopStatement, ast.DoWhileLoopStatement,
+                          ast.WaitStatement)):
+            names = frozen(x.cond)
+            wait = isinstance(x, ast.WaitStatement)
+            if names and (wait or not leaves(x.body)):
+                text = " ".join(str(x.cond.syntax).split())
+                which = " or ".join(f"`{n}`" for n in names)
+                found.append(Row(
+                    "body", f"§6.6: {'waits for' if wait else 'loops while'} "
+                    f"`{text}`, and the sequence itself never changes {which}: "
+                    "the action does not end until another thread does. Start "
+                    "it in the test instead, and list it under `skip`, or run "
+                    "it from PSS only beside something that stops it",
+                    loc_of(fe.source_manager, x.sourceRange.start),
+                    severity="warning"))
+                return VisitAction.Interrupt
+        return VisitAction.Advance
+
+    body_sub.body.visit(visit)
+    return found[0] if found else None
 
 
 def _settings(fe: Any, chain: List[Any]) -> Tuple[Field, ...]:

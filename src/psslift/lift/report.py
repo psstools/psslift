@@ -27,7 +27,7 @@ from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from psslift.__version__ import version
 from psslift.config import Config
 from psslift.lift import ir
-from psslift.lift.actions import _COMPOUND, ActionsLift
+from psslift.lift.actions import _COMPOUND, _UNSEEN, ActionsLift
 from psslift.loc import Loc
 from psslift.model import BodyClass, SeqClass
 from psslift.report import CATEGORIES, Row
@@ -201,6 +201,8 @@ def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
             add(s.body_refusal, s.cls)       # asked for an activity, got none
         if (s.compound or s.body_refusal) and not cfg.as_activity(s):
             add(_starts_row(s), s.cls)
+        if status == "lifted" and not cfg.as_activity(s):
+            add(s.endless, s.cls)
         for f in list(s.rand_fields) + list(s.outputs):
             if f.declared_in == s.cls or f.declared_in not in by_name:
                 add(f.refusal, s.cls)
@@ -229,8 +231,10 @@ def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
         wide = fields.get((cls, name))
         then = "it cannot be set from PSS" if why == _COMPOUND else \
             "SV randomize chooses it"
-        add(Row("type", f"{why}: `{name}` is not passed; {then}", wide.loc if wide else None, severity="warning"),
-            cls)
+        fix = f"pass.{_toml_key(cls)} = [{_toml_key(name)}]" \
+            if why == _UNSEEN else None
+        add(Row("type", f"{why}: `{name}` is not passed; {then}",
+                wide.loc if wide else None, severity="warning", fix=fix), cls)
 
     seen = set()
     out = []
@@ -326,6 +330,7 @@ def suggested(rep: Report) -> str:
     with the row it answers. Copy the lines you agree with."""
     skip: Dict[str, List[Entry]] = {}
     residual: Dict[str, Dict[str, List[Entry]]] = {}
+    passed: Dict[str, Dict[str, List[Entry]]] = {}
     seqr: Dict[str, Tuple[str, Entry]] = {}
     for e in rep.rows:
         if e.row.fix and e.row.fix.startswith("sequencer."):
@@ -336,8 +341,11 @@ def suggested(rep: Report) -> str:
         if e.row.fix.startswith("skip"):
             skip.setdefault(e.cls, []).append(e)
         elif e.row.fix.startswith("residual."):
-            cls, block = _parse_residual_fix(e.row.fix)
+            cls, block = _parse_fix(e.row.fix)
             residual.setdefault(cls, {}).setdefault(block, []).append(e)
+        elif e.row.fix.startswith("pass."):
+            cls, name = _parse_fix(e.row.fix)
+            passed.setdefault(cls, {}).setdefault(name, []).append(e)
     out = ["# psslift.toml.suggested: one entry per lift-report row that a",
            "# psslift.toml line answers. Copy the ones you agree with into",
            "# psslift.toml; each row it answers leaves the report.", ""]
@@ -346,9 +354,10 @@ def suggested(rep: Report) -> str:
         for cls, es in sorted(skip.items()):
             out.append(f"  {_toml_key(cls)},  # {_why(es[0])}")
         out.append("]")
-    if residual:
-        out += ["", "[residual]"]
-        for cls, blocks in sorted(residual.items()):
+    for title, table in ("residual", residual), ("pass", passed):
+        if table:
+            out += ["", f"[{title}]"]
+        for cls, blocks in sorted(table.items()):
             out.append(f"{_toml_key(cls)} = [")
             for b, es in sorted(blocks.items()):
                 out.append(f"  {_toml_key(b)},  # {len(es)} row(s): "
@@ -366,8 +375,9 @@ def _why(e: Entry) -> str:
     return (where + e.row.reason).replace("\n", " ")
 
 
-def _parse_residual_fix(fix: str) -> Tuple[str, str]:
-    key, _, val = fix[len("residual."):].partition(" = ")
+def _parse_fix(fix: str) -> Tuple[str, str]:
+    """``<table>."<class>" = ["<name>"]`` -> the class and the name."""
+    key, _, val = fix.partition(".")[2].partition(" = ")
     return json.loads(key), json.loads(val)[0]
 
 

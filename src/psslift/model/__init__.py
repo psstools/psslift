@@ -56,7 +56,8 @@ class RandField:
     the enum/struct declarations it uses in ``pss_decls``; or ``refusal``
     (a ``type`` report row) says why there is none. ``notes`` are warning
     rows: 4-state, ``randc``, wide, string. ``hidden``: ``protected`` or
-    ``local``, so the glue cannot name it.
+    ``local``, so the glue cannot name it. ``sv_only``: PSS sees none of
+    its constraints, so SV chooses it (set by ``config.apply``).
     """
     name: str
     sv_type: str
@@ -69,6 +70,7 @@ class RandField:
     notes: Tuple[Row, ...] = ()
     refusal: Optional[Row] = None
     hidden: bool = False
+    sv_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -109,7 +111,8 @@ class SeqClass:
     at that node. ``activity`` is a compound body (``body`` is
     ``COMPOSITIONAL``) as ``ir`` activity nodes with ``Start`` in place
     of ``ir.Traverse``. ``settings`` are the public non-rand fields that the
-    class only reads: whoever starts the sequence sets them.
+    class only reads: whoever starts the sequence sets them. ``endless`` is
+    the ``body`` row for a body that loops until another thread stops it.
     """
     cls: str
     base: Optional[str]
@@ -125,6 +128,7 @@ class SeqClass:
     body_refusal: Optional[Row] = None
     activity: Tuple[object, ...] = ()
     settings: Tuple[Field, ...] = ()
+    endless: Optional[Row] = None
 
 
 @dataclass(frozen=True)

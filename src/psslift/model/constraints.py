@@ -11,7 +11,8 @@ Rows of the §6.3 table, as slang binds them:
 - ``ExpressionConstraint``: relational, equality, logical, ``?:``,
   arithmetic, bitwise, shifts, bit and part selects, array elements, struct
   members, enum items, ``inside`` (-> ``in``) and ``dist`` lift. Residual
-  when an operand is a function call, a non-rand class member, a field
+  when an operand is a function call, a non-rand class member that is not
+  a setting (``Field`` with a ``default``: an input of the action), a field
   whose type did not lift or that has ``rand_mode(0)``, a hierarchical
   reference, ``$``, a string, or an operator PSS lacks (``**``, ``~^``,
   ``>>>``, reductions, ``->`` and ``<->`` inside an expression). SV itself
@@ -73,7 +74,7 @@ class _Residual(Exception):
 def lift_block(block: Any, sm: Any, fields: Dict[str, Any],
                toggled: Set[str]) -> BlockLift:
     """Lift ``ConstraintBlockSymbol`` *block*. *sm* is the source manager;
-    *fields* maps names to the class's ``RandField``s; *toggled* names the
+    *fields* maps names to the class's ``RandField``s and settings; *toggled* names the
     blocks whose ``constraint_mode`` the class calls."""
     ctx = _Ctx(sm, fields)
     items = _items(block.constraints)
@@ -142,6 +143,32 @@ def _text(syntax: Any) -> str:
     return " ".join(str(syntax).split()) if syntax is not None else ""
 
 
+def _reads(c: Any) -> Tuple[str, ...]:
+    """The class properties that constraint or expression *c* names."""
+    out: Dict[str, None] = {}
+
+    def visit(x: Any) -> Any:
+        if isinstance(x, ast.NamedValueExpression) \
+                and x.symbol.kind == SymbolKind.ClassProperty:
+            out[str(x.symbol.name)] = None
+        return VisitAction.Advance
+
+    def walk(c: Any) -> None:
+        if isinstance(c, ast.Expression):
+            c.visit(visit)
+            return
+        for part in ("expr", "predicate", "arrayRef", "target", "body",
+                     "ifBody", "elseBody"):
+            x = getattr(c, part, None)
+            if x is not None:
+                walk(x)
+        for x in (*getattr(c, "items", ()), *getattr(c, "list", ())):
+            walk(x)
+
+    walk(c)
+    return tuple(out)
+
+
 def _strip(e: Any) -> Any:
     """*e* without slang's implicit conversions."""
     while isinstance(e, ast.ConversionExpression) and e.isImplicit:
@@ -173,7 +200,7 @@ class _Ctx:
         return loc_of(self.sm, s.sourceRange.start)
 
     def residual(self, c: Any, reason: str) -> ir.Residual:
-        return ir.Residual(_text(c.syntax), self.loc(c), reason)
+        return ir.Residual(_text(c.syntax), self.loc(c), reason, _reads(c))
 
     # --- constraint items ------------------------------------------------
 
@@ -351,7 +378,7 @@ class _Ctx:
                 raise _Residual(f"§6.3: reads non-rand member `{name}`")
             if f.refusal is not None:
                 raise _Residual(f"§6.3: field `{name}` has no PSS type")
-            if f.disabled:
+            if getattr(f, "disabled", False):     # a setting has none
                 raise _Residual(f"§6.3: field `{name}` has rand_mode(0)")
             if str(e.type).startswith("string"):
                 raise _Residual("§6.3: string operand")

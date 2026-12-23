@@ -18,8 +18,9 @@ pssparser, P1b.1):
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Optional, Tuple, Union
+import dataclasses
+from dataclasses import dataclass, field
+from typing import Optional, Set, Tuple, Union
 
 from psslift.loc import Loc
 
@@ -247,10 +248,11 @@ class Unique:
 class Residual:
     """An SV constraint item that did not lift, kept as a comment:
     ``// residual (file:line): <sv>``. ``reason`` is for the report and is
-    not printed."""
+    not printed. ``reads`` names the fields of the class it mentions."""
     sv_text: str
     loc: Optional[Loc] = None
     reason: str = ""
+    reads: Tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -262,6 +264,20 @@ class Comment:
 
 Constraint = Union[ExprC, Dist, Implies, IfElse, Foreach, Unique, Residual,
                    Comment]
+
+
+def names(x: object) -> Set[str]:
+    """The names that ``Ref``s and ``Residual``s anywhere in *x* mention."""
+    if isinstance(x, Ref):
+        return {x.name}
+    if isinstance(x, Residual):
+        return set(x.reads)
+    if isinstance(x, tuple):
+        return set().union(*(names(y) for y in x))
+    if dataclasses.is_dataclass(x) and not isinstance(x, type):
+        return set().union(*(names(getattr(x, f.name))
+                             for f in dataclasses.fields(x)))
+    return set()
 
 
 @dataclass(frozen=True)

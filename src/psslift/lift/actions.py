@@ -11,7 +11,9 @@ actions, imports and type declarations for them:
   fields and constraint blocks its lifted base does not already have; a
   derived block of the same name overrides the base's, as in SV.
 - Rand fields whose type did not lift, or that ``rand_mode(0)`` turns off,
-  are left out; the constraints that use them are already residual.
+  are left out; the constraints that use them are already residual. So is
+  one that has only residual constraints (``RandField.sv_only``): it is in
+  ``ActionsLift.unpassed`` and SV ``randomize`` chooses it.
 - No action claims its sequencer: two actions on one sequencer may run in
   parallel, and UVM arbitration orders their items.
 - A compositional sequence (``BodyClass.COMPOSITIONAL``; ``config.apply``
@@ -109,6 +111,7 @@ def getter_name(cls: str, field: str) -> str:
 
 _WIDE = "§6.4: wider than the 64 bits sv-api passes"
 _HIDDEN = "§6.4: protected or local in its class"
+_UNSEEN = "§6.4: PSS sees none of its constraints"
 _COMPOUND = "§6.4: the action is an activity"
 
 #: One import parameter: its name, PSS type and the field part it passes
@@ -122,7 +125,8 @@ class ImportArgs:
     through ``psslift_<cls>_args<k>`` calls (from the second on with the id the
     first returned), ``last`` with the handle, and that id if there are
     chunks, in the ``psslift_<cls>`` call; ``unpassed`` names the fields that
-    are too wide, or that the glue cannot name (``RandField.hidden``)."""
+    are too wide, that the glue cannot name (``RandField.hidden``) or whose
+    constraints PSS does not see (``sv_only``)."""
     chunks: Tuple[Tuple[Arg, ...], ...]
     last: Tuple[Arg, ...]
     unpassed: Tuple[str, ...] = ()
@@ -136,7 +140,7 @@ def import_args(s: SeqClass, decls: Mapping[str, object]) -> ImportArgs:
     for f in s.rand_fields:
         if f.pss_type is None or f.disabled:
             continue
-        parts = None if f.hidden else \
+        parts = None if f.hidden or f.sv_only else \
             _flatten(f.name, f.pss_type, ir.Ref(f.name), decls)
         if parts is None:
             wide.append(f.name)
@@ -157,10 +161,14 @@ def import_args(s: SeqClass, decls: Mapping[str, object]) -> ImportArgs:
 def settings(s: SeqClass) -> List[Field]:
     """The settings of *s* that are fields of its action: ``rand`` with a
     ``default``, so that the SV value holds unless the user says otherwise.
-    An activity does not run the SV body that reads them, and has none."""
+    An activity does not run the SV body that reads them, and has only those
+    that its constraints read."""
+    out = [f for f in s.settings if f.default is not None]
     if s.body is BodyClass.COMPOSITIONAL:
-        return []
-    return [f for f in s.settings if f.default is not None]
+        read = ir.names(tuple(c for b in s.constraints for c in b.items
+                              if not isinstance(c, ir.Residual)))
+        out = [f for f in out if f.name in read]
+    return out
 
 
 def scalar_outputs(s: SeqClass) -> List[Field]:
@@ -197,19 +205,23 @@ def lift_actions(seqs: Sequence[SeqClass], *,
         compound = s.body is BodyClass.COMPOSITIONAL
         concrete = s.body is BodyClass.LEAF or compound
         rand = [f for f in s.rand_fields
-                if f.pss_type is not None and not f.disabled]
+                if f.pss_type is not None and not f.disabled
+                and not f.sv_only]
         outs = scalar_outputs(s)
         sets = settings(s)
         if compound:
             unpassed += [(s.cls, f.name, _COMPOUND) for f in s.settings
-                         if f.default is not None]
+                         if f.default is not None and f not in sets]
         for f in rand + outs + sets:
             for d in f.pss_decls:
                 decls.setdefault(d.name, d)
         have, base_sets = set(), {}
         if base is not None:
-            have = {f.name for f in base.rand_fields} | \
-                   {f.name for f in base.outputs}
+            have = {f.name for f in base.outputs}
+            b: Optional[SeqClass] = base
+            while b is not None:
+                have |= {f.name for f in b.rand_fields if not f.sv_only}
+                b = lifted.get(b.base) if b.base else None
             base_sets = {f.name: f.default for f in settings(base)}
             have |= set(base_sets)
         fields = [ir.Field(f.name, f.pss_type, rand=True)
@@ -225,9 +237,9 @@ def lift_actions(seqs: Sequence[SeqClass], *,
         execs: Tuple[ir.Exec, ...] = ()
         if s.body is BodyClass.LEAF:
             plan = import_args(s, decls)
-            hidden = {f.name for f in s.rand_fields if f.hidden}
-            unpassed += [(s.cls, f, _HIDDEN if f in hidden else _WIDE)
-                         for f in plan.unpassed]
+            why = {f.name: _HIDDEN if f.hidden else _UNSEEN
+                   for f in s.rand_fields if f.hidden or f.sv_only}
+            unpassed += [(s.cls, f, why.get(f, _WIDE)) for f in plan.unpassed]
             stmts: List[ir.Stmt] = []
             args_id = (ir.Param(ARGS_ID, ir.Chandle()),)
             for k, chunk in enumerate(plan.chunks):

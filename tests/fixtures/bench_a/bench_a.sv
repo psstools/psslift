@@ -178,7 +178,7 @@ package bench_a;
     constraint c_nosoft { t_ubyte < 50; disable soft t_int; }
     constraint c_mode { t_short < 100; }
     function int lim(); return 3; endfunction
-    function void pre_randomize(); c_mode.constraint_mode(0); endfunction
+    function void pre_randomize(); c_mode.constraint_mode(0); t_count = 3; endfunction
     `uvm_object_utils(types_seq)
     function new(string name = "types_seq"); super.new(name); endfunction
     virtual task body();

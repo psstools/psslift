@@ -11,6 +11,8 @@ key             value                                        answers rows
 ``force-lift``  classes to lift as leaf sequences anyway     ``body``
 ``residual``    ``{class = [constraint block, ...]}`` kept   ``constraint``
                 whole in SV, not lifted
+``pass``        ``{class = [rand field, ...]}`` PSS chooses  ``type``
+                although it sees none of their constraints
 ``rename``      ``{class = action name}``                    (names)
 ``sequencer``   ``{class = sequencer UVM path}``             ``sequencer``
 ``activities``  ``true``: a sequence that only starts        (a choice)
@@ -27,10 +29,10 @@ import dataclasses
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, Mapping, Tuple, Union
+from typing import Dict, Iterable, Iterator, Mapping, Set, Tuple, Union
 
 from psslift.lift import ir
-from psslift.model import BodyClass, SeqClass
+from psslift.model import BodyClass, SeqClass, Start
 
 #: The reason a ``residual`` block's stand-in item carries.
 RESIDUAL_REASON = "psslift.toml: residual"
@@ -45,6 +47,7 @@ class Config:
     skip: frozenset = frozenset()
     force_lift: frozenset = frozenset()
     residual: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    passed: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     rename: Mapping[str, str] = field(default_factory=dict)
     sequencer: Mapping[str, str] = field(default_factory=dict)
     activities: bool = False
@@ -83,7 +86,7 @@ def parse(text: str, where: str = "psslift.toml") -> Config:
         d = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{where}: {e}") from None
-    known = {"skip", "force-lift", "residual", "rename", "sequencer",
+    known = {"skip", "force-lift", "residual", "pass", "rename", "sequencer",
              "activities"}
     extra = sorted(set(d) - known)
     if extra:
@@ -97,6 +100,7 @@ def parse(text: str, where: str = "psslift.toml") -> Config:
         force_lift=frozenset(_strs(f"{where}: force-lift",
                                    d.get("force-lift", []))),
         residual=_table(f"{where}: residual", d.get("residual", {}), True),
+        passed=_table(f"{where}: pass", d.get("pass", {}), True),
         rename=_table(f"{where}: rename", d.get("rename", {})),
         sequencer=_table(f"{where}: sequencer", d.get("sequencer", {})),
         activities=activities,
@@ -114,7 +118,8 @@ def load(path: Union[str, Path]) -> Config:
 def apply(cfg: Config, seqs: Iterable[SeqClass]) -> Tuple[SeqClass, ...]:
     """*seqs* as *cfg* says: ``skip`` classes gone, ``force-lift`` classes
     leaf, compositional ones too unless ``activities`` is on, ``residual``
-    blocks one residual item each. ``rename`` goes to
+    blocks one residual item each, and ``sv_only`` set on the rand fields
+    whose limits PSS cannot see (``_sv_only``). ``rename`` goes to
     ``lift_actions``; ``sequencer`` to the binding (§6.5)."""
     out = []
     for s in seqs:
@@ -126,8 +131,42 @@ def apply(cfg: Config, seqs: Iterable[SeqClass]) -> Tuple[SeqClass, ...]:
         if any(cfg.is_residual(b.declared_in, b.name) for b in s.constraints):
             s = dataclasses.replace(s, constraints=tuple(
                 dataclasses.replace(b, items=(ir.Residual(
-                    f"constraint {b.name}", b.loc, RESIDUAL_REASON),))
+                    f"constraint {b.name}", b.loc, RESIDUAL_REASON,
+                    tuple(sorted(ir.names(b.items)))),))
                 if cfg.is_residual(b.declared_in, b.name) else b
                 for b in s.constraints))
         out.append(s)
-    return tuple(out)
+    given: Dict[str, Set[str]] = {}      # by the `with` of an activity
+    for s in out:
+        if s.body is BodyClass.COMPOSITIONAL:
+            for st in _starts(s.activity):
+                given.setdefault(st.cls, set()).update(ir.names(st.with_))
+    return tuple(_sv_only(s, given.get(s.cls, set())
+                          | set(cfg.passed.get(s.cls, ()))) for s in out)
+
+
+def _starts(x: object) -> Iterator[Start]:
+    if isinstance(x, Start):
+        yield x
+    elif isinstance(x, tuple):
+        for y in x:
+            yield from _starts(y)
+    elif dataclasses.is_dataclass(x) and not isinstance(x, type):
+        for f in dataclasses.fields(x):
+            yield from _starts(getattr(x, f.name))
+
+
+def _sv_only(s: SeqClass, keep: Set[str]) -> SeqClass:
+    """*s* with the rand fields marked that have constraints, all of them
+    residual: PSS would choose any value of the type, and SV refuse most of
+    them. Not for an activity, which no SV ``randomize`` serves."""
+    if s.body is BodyClass.COMPOSITIONAL:
+        return s
+    items = [c for b in s.constraints for c in b.items
+             if not isinstance(c, ir.Comment)]
+    unseen = ir.names(tuple(c for c in items if isinstance(c, ir.Residual))) \
+        - ir.names(tuple(c for c in items if not isinstance(c, ir.Residual))) \
+        - keep
+    return dataclasses.replace(s, rand_fields=tuple(
+        dataclasses.replace(f, sv_only=True) if f.name in unseen else f
+        for f in s.rand_fields))

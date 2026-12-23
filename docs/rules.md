@@ -319,7 +319,7 @@ What pssc can pass to SV shapes the calls:
 
 ```pss
 # tests/golden/pss/bench_a_actions.pss
-import target function void psslift_types_seq(chandle component_h, chandle psslift_args, bit[4] t_struct_hi, bit[8] t_fixed_0, bit[8] t_fixed_1, bit[8] t_fixed_2, bit[8] t_fixed_3, op_e t_enums_0, op_e t_enums_1, bit[32] t_count);
+import target function void psslift_types_seq(chandle component_h, chandle psslift_args, bit[4] t_struct_hi, bit[8] t_fixed_0, bit[8] t_fixed_1, bit[8] t_fixed_2, bit[8] t_fixed_3, op_e t_enums_0, op_e t_enums_1);
 import target function chandle psslift_types_seq_args0(bit t_bit, bit[8] t_bits, bit[8] t_ubyte, bit[64] t_ulong, bit[8] t_alias, int[12] t_sbits, int[8] t_byte, int[16] t_short, int[64] t_long, bit[4] t_logic, bit t_reg, int t_integer, int t_int, op_e t_enum, speed_e t_cenum, bit[4] t_struct_lo);
 ```
 
@@ -327,7 +327,7 @@ import target function chandle psslift_types_seq_args0(bit t_bit, bit[8] t_bits,
 # tests/golden/pss/bench_a_actions.pss
         exec body {
             chandle psslift_args = psslift_types_seq_args0(t_bit, t_bits, t_ubyte, t_ulong, t_alias, t_sbits, t_byte, t_short, t_long, t_logic, t_reg, t_integer, t_int, t_enum, t_cenum, t_struct.lo);
-            psslift_types_seq(comp.component_h, psslift_args, t_struct.hi, t_fixed[0], t_fixed[1], t_fixed[2], t_fixed[3], t_enums[0], t_enums[1], t_count);
+            psslift_types_seq(comp.component_h, psslift_args, t_struct.hi, t_fixed[0], t_fixed[1], t_fixed[2], t_fixed[3], t_enums[0], t_enums[1]);
         }
 ```
 

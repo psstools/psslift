@@ -45,7 +45,8 @@ from __future__ import annotations
 from typing import Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.lift import ir
-from psslift.lift.actions import (_COMPOUND, _HIDDEN, _WIDE, ARGS_ID, HANDLE,
+from psslift.lift.actions import (_COMPOUND, _HIDDEN, _UNSEEN, _WIDE,
+                                  ARGS_ID, HANDLE,
                                   SEQ_ID, ActionsLift, Arg, getter_name, import_args,
                                   import_name, scalar_outputs, settings,
                                   short_name)
@@ -132,6 +133,7 @@ _SENT = "psslift_sent"
 
 #: Why a field is not passed, in a comment of the glue.
 _UNPASSED = {_WIDE: "wider than 64 bits", _HIDDEN: "protected or local",
+             _UNSEEN: "PSS sees none of its constraints",
              _COMPOUND: "the action is an activity"}
 
 #: The task variable with the component a virtual sequence's handle is set to.
