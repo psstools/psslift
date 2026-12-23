@@ -84,8 +84,7 @@ def test_builds_and_starts(run_log):
     assert "Running test bench_a_env_c_lift_test" in run_log
 
 
-# The default engine is pyvm (pyhdl-if); the C engine does not yet serve the
-# new_obj that pssc's typed API makes its root with.
+# These run on the default engine, pyvm (pyhdl-if).
 def test_drives_items(run_log):
     assert "UVM_FATAL :    0" in run_log and "UVM_ERROR :    0" in run_log
     assert f"{COUNT} items driven" in run_log

@@ -14,7 +14,9 @@ They need `psslift_pkg.sv` (shipped with psslift), pssc's SV runtime and the
 generated `flow.yaml` compiles them in that order. With the default engine
 (`--engine py`), the runtime is pssc's Python VM: `flow.yaml` also compiles
 pyhdl-if's `pyhdl_if.sv` first, links its library and puts pssc on the
-simulation's `PYTHONPATH`, so pyhdl-if must be installed beside pssc.
+simulation's `PYTHONPATH`, so pyhdl-if must be installed beside pssc. With
+`--engine c` the runtime is pssc's C engine, a DPI library, and none of that
+is needed. Both run a lifted model.
 
 ## One task per lifted sequence
 

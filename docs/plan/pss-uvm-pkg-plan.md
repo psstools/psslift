@@ -67,7 +67,7 @@ These win over anything below that says otherwise.
 | Step | Deliverable | Status |
 |---|---|---|
 | Q0 | Baseline test results; static lift of bench-up; gap table (§5) | done |
-| Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | in progress: getters and sequence start done; engine, then pss-uvm-pkg next |
+| Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | in progress: getters, sequence start and engine check done (§5.4); pss-uvm-pkg next |
 | Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | todo |
 | Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | todo |
 | Q3 | Fixture bench B; bench-up sequence idioms | todo |
@@ -77,6 +77,8 @@ These win over anything below that says otherwise.
 
 Log (newest first):
 
+- 2026-12-23: Q1, engine check. Both engines run a lifted model; only `c` runs
+  all of pss-uvm-pkg (§5.4). Changing the default is put to the owner.
 - 2026-12-23: Q1, first part. Getters are tasks with an `output status`, as
   pssc 0.8.0 declares them; only public members are outputs; sequences start
   through a `uvm_sequence_base` handle. The four baseline failures of §5.2 and
@@ -109,7 +111,7 @@ Known traps:
   2026-12-02). pss-uvm-pkg is tested with Verilator and pssc's **C engine
   only**. Try `py` in Q1. If it does not work, find out why; changing the
   default is the owner's decision, so ask, with the evidence, and go on with
-  `--engine c` meanwhile.
+  `--engine c` meanwhile. (Tried: §5.4.)
 - **Handle of the root itself.** `pss_uvm_find_s("")` is fatal (an empty path
   finds nothing) and `uvm_component_c` leaves `component_h` null when
   `fullname` is empty. A lifted root env that needs its own handle must use the
@@ -304,6 +306,40 @@ compiled. 13 error and 78 warning rows:
 7. `wb_dma_vseq_base` has no `body`, yet becomes an action. (Q3)
 8. `flow.yaml` does not pass on `+1364-2001ext+v` (`Inputs.keywords`), so the RTL
    would not build from it. Not run. (Q6)
+
+### 5.4 Engines (Q1)
+
+pssc 0.8.0, Verilator, 2026-12-23.
+
+| | `py` (pyvm) | `c` |
+|---|---|---|
+| Lifted Bench A | all of `test_bench_a_vlt.py` (§5.2) | write_seq_a (20 items, no errors); the read_seq_a cases and vseq_mix pass. The write_seq_a spread and the deleted_constraint, steered and root_override tests were not run |
+| pss-uvm-pkg's own tests, 98 | 83 pass, 15 fail | 97 pass, 1 fails |
+
+The failure on `c` is `test_guide_shows_the_real_failure`, caused by running a
+copy of the package: it expects pssc's paths to be below the package. `py` fails
+that test too, for the first reason below. The 15 on `py`:
+
+- **11: no import can be called while the model is built.** pyvm stops with
+  `construct-yield: import pss_uvm_find_s with no linked handler ... during
+  construction` (`_construct_yield`, zuspec-be-bc `interp/host.py`), and the root
+  is not created. `uvm_component_c` does its lookup in `exec init_up`, and models
+  read `pss_uvm_cfg_int_s` in `init_down`, so Q2 (lifted components found by
+  handle) cannot run on `py` as pss-uvm-pkg is written.
+- **4: `verbosity` is not known to pyvm**, which ignores it with a warning, so
+  the UVM verbosity does not decide which PSS messages are shown.
+
+Lookups in `post_solve` or `exec body`, memory, events and host sequences work
+on `py`.
+
+To repeat: copy pss-uvm-pkg's `src`, `tests` and `docs`, link `packages/uvm`, and
+in the copy's `tests/conftest.py` drop `--native`; compile pyhdl-if's
+`share/dpi/pyhdl_if.sv` and `pssc sv-pssvm-path --rt-bc py`; link
+`libpyhdl_if.so`; run with `PYTHONPATH=$(pssc sv-pssvm-path --py)`. A plain
+`verilator --binary` also needs `-Wl,-u,<symbol>` for the library's four DPI
+exports (`pyhdl_pi_if_RegisterTimeCB`, `pyhdl_call_if_invoke_hdl_t`,
+`pyhdl_call_if_invoke_hdl_f`, `pyhdl_call_if_response_py_t`); dv-flow's flow
+does not.
 
 ## 6. Working rules
 

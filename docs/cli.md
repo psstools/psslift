@@ -43,7 +43,7 @@ psslift uvm -f bench.f --uvm packages/uvm/src --env bench_a_env --out lifted
 | `--test-base CLASS` | the class the generated test extends (default `uvm_test`) |
 | `--test-import PKG` | a package the test package imports; repeat for several |
 | `--sim SIM` | the dv-flow simulator `flow.yaml` uses (default `vlt`, Verilator) |
-| `--engine {py,c}` | the PSS engine in the simulation: `py` (default), pssc's Python VM over pyhdl-if, or `c`, pssc's C engine over DPI-C (it cannot yet create the lifted model's root) |
+| `--engine {py,c}` | the PSS engine in the simulation: `py` (default), pssc's Python VM over pyhdl-if, or `c`, pssc's C engine over DPI-C, with no Python in the simulator |
 | `--strict` | exit 1 when the report has a `constraint` or `body` row to answer |
 | `--env CLASS` | the env (or test) whose component tree becomes the PSS root, `<env>_c`; each action goes in the component of the agent it runs on, and every output is named after the root |
 | `--root-inst PATH` | the UVM instance path of `--env` (default `uvm_test_top.env`) |
