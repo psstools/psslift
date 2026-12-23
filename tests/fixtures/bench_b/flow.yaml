@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://dv-flow.github.io/flow.dv.schema.json
+# Bench B run as it is, without psslift: `dfm run native`.
+package:
+  name: bench_b
+  with:
+    count:
+      type: int
+      value: 1
+      desc: How many times native_test runs each sequence (+bench_b.count=)
+    seed:
+      type: int
+      value: 1
+      desc: The simulation seed (+verilator+seed+)
+  imports:
+  - hdlsim.vlt
+  tasks:
+  - name: uvm
+    uses: hdlsim.vlt.SimLibUVM
+  - name: bench
+    uses: std.FileSet
+    with:
+      type: systemVerilogSource
+      include: [bench_b_ral.sv, bench_b_env.sv, bench_b_seq.sv, bench_b_tb.sv]
+  - name: build
+    uses: hdlsim.vlt.SimImage
+    needs: [uvm, bench]
+    with:
+      top: [bench_b_top]
+  - name: native
+    uses: hdlsim.vlt.SimRun
+    needs: [build]
+    with:
+      plusargs:
+      - "UVM_TESTNAME=native_test"
+      - "bench_b.count=${{ count }}"
+      - "verilator+seed+${{ seed }}"
