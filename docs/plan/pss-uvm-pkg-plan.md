@@ -71,7 +71,7 @@ These win over anything below that says otherwise.
 |---|---|---|
 | Q0 | Baseline test results; static lift of bench-up; gap table (§5) | done |
 | Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | done |
-| Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | todo |
+| Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | done |
 | Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | todo |
 | Q3 | Fixture bench B; bench-up sequence idioms | todo |
 | Q4 | Register model to PSS register groups (was P4) | deferred (owner, §0.1) |
@@ -80,6 +80,11 @@ These win over anything below that says otherwise.
 
 Log (newest first):
 
+- 2026-12-23: Q2. Components extend `uvm_component_c`, imports take
+  `component_h` (§2, marked "done"). A component the env creates under a
+  condition may be missing (`psslift_optional_s`); simulated. `--engine py`
+  stops with `construct-yield` on a lifted env (run on Bench A, as §5.4
+  predicted), and `psslift uvm` warns about it.
 - 2026-12-23: Q1, glue and flow on pss-uvm-pkg (§2, marked "done"); C engine
   the default (§0.1 item 9); `psslift_pkg.sv` deleted. One pssc defect: §7.
 - 2026-12-23: Q1, engine check. Both engines run a lifted model; only `c` runs
@@ -103,8 +108,8 @@ Read `packages/pss-uvm-pkg/docs/user-guide.md` first; its example
 | psslift today | On pss-uvm-pkg |
 |---|---|
 | `<root>_lift_imp extends <root>_imp_base #(uvm_object)` | extends `pss_uvm_imp #(<root>_imp_base #(uvm_object))` (done) |
-| `string inst` per component, set by the root's `init_down`, passed to every import | component extends `uvm_component_c`; parent sets `fullname`; imports take `chandle` (`comp.component_h`) |
-| `psslift_find #(T)::at(path)` | `pss_uvm_handle #(T)::get(handle)` (done; the handle still comes from a path until Q2) |
+| `string inst` per component, set by the root's `init_down`, passed to every import | component extends `uvm_component_c`; parent sets `fullname`; imports take `chandle` (`comp.component_h`) (done) |
+| `psslift_find #(T)::at(path)` | `pss_uvm_handle #(T)::get(handle)` (done) |
 | `psslift_root::map`, `+psslift.root=` | `imp.set_root(env)`, with `fullname` relative to it. Keep the plusarg working: it selects the component given to `set_root` (done) |
 | `read8`..`write64` stubs that `uvm_fatal` | the router in `pss_uvm_imp` (`use_reg_block`, `use_bus`, `add_backend`) (done) |
 | generated `<root>_lift_host_seq` body (load, listener, create, traverse) | `pss_uvm_load` and `pss_uvm_host_seq #(<root>_exp_if)`; keep `+psslift.export=` and `+psslift.count=` (done) |
@@ -319,7 +324,7 @@ pssc 0.8.0, Verilator, 2026-12-23.
 
 | | `py` (pyvm) | `c` |
 |---|---|---|
-| Lifted Bench A | all of `test_bench_a_vlt.py` (§5.2) | all of `test_bench_a_vlt.py` |
+| Lifted Bench A, before Q2 | all of `test_bench_a_vlt.py` (§5.2) | all of `test_bench_a_vlt.py` |
 | pss-uvm-pkg's own tests, 98 | 83 pass, 15 fail | 97 pass, 1 fails |
 
 The failure on `c` is `test_guide_shows_the_real_failure`, caused by running a

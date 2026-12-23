@@ -93,7 +93,7 @@ body starts the sequence through the glue:
         constraint c_waddr { waddr[1:0] == 0; }
         constraint c_wbe { wbe != 0; }
         exec body {
-            psslift_write_seq(comp.inst, waddr, wdata, wbe);
+            psslift_write_seq(comp.component_h, waddr, wdata, wbe);
         }
     }
 ```

@@ -289,13 +289,12 @@ For `class wr_seq extends uvm_sequence #(wb_item)` with `rand bit[7:0] len`,
 `m_seqr`:
 
 ```pss
-import target function void psslift_wr_seq(string inst, bit[8] len, bit[32] addr);
+import target function void psslift_wr_seq(chandle component_h, bit[8] len, bit[32] addr);
 
-component wb_agent_c {
+component wb_agent_c : uvm_component_c {   // pss-uvm-pkg; the env sets fullname (§6.5)
     resource seqr_r {}
     pool [1] seqr_r seqr_p;
     bind seqr_p *;
-    string inst;                      // UVM instance path, set by the env (§6.5)
 
     action wr_seq_a {
         rand bit[8]  len;
@@ -303,7 +302,7 @@ component wb_agent_c {
         lock seqr_r seqr;
         constraint c_len { len in [1..16]; }
         exec body {
-            psslift_wr_seq(comp.inst, len, addr);
+            psslift_wr_seq(comp.component_h, len, addr);
         }
     }
 }
@@ -324,7 +323,7 @@ Rules:
   block, verbatim SV with its location, so the PSS reader sees what else
   holds.
 - The import, at file scope (pssc takes no import inside a component), takes
-  the lifted rand fields in declaration order, after the instance path.
+  the lifted rand fields in declaration order, after the handle of the UVM component.
   Parameters are scalars of at most 64 bits (arrays and structs pass
   element-wise; wider fields are not passed) and a call takes at most 16
   arguments (leading ones go first through `psslift_<cls>_args<k>` calls). The glue (§7) creates the sequence, randomizes with the PSS
@@ -345,21 +344,26 @@ or has children that do; other components (scoreboards, monitors,
 comparators) are skipped. The root is `--env`'s class:
 
 ```pss
-component wb_env_c {
+component wb_env_c : uvm_component_c {
     wb_agent_c m_init;
     wb_agent_c m_tgt;
     exec init_down {
-        m_init.inst = "uvm_test_top.env.m_init";
-        m_tgt.inst  = "uvm_test_top.env.m_tgt";
+        m_init.fullname = "m_init";
+        m_tgt.fullname  = "m_tgt";
     }
 }
 ```
 
 - Two agents of one class are two instances of one component type, which is
   exactly PSS's model: the action library is written once and the solver
-  picks the instance (LRM 9.1.5.1). `comp.inst` is how the glue finds the
-  right sequencer at run time (`uvm_root::get().find(inst)`, cast to the
-  agent class, member `m_seqr` by the model's `SeqrMember.name`).
+  picks the instance (LRM 9.1.5.1). `comp.component_h`, the handle
+  `uvm_component_c` looks up from `fullname` when the model is created, is how
+  the glue finds the right sequencer at run time (the child of that component
+  named by the model's `SeqrMember.name`).
+- The root's own `fullname` is empty and its `component_h` null; the glue takes
+  that as the env given to `set_root()`. A child created under a condition gets
+  its `fullname` through `psslift_optional_s`, `""` when it is not there, so
+  the model is created without it.
 - A component with several sequencers gets a resource per sequencer
   (`seqr_r` named after the member, `<member>_r`), and a sequence binds to
   the one whose item type matches its own.
@@ -370,15 +374,13 @@ component wb_env_c {
   its import takes a sequencer path that the user's `psslift.toml` must
   supply. The elaborated tree is the source of all of this; psslift adds no
   second walk over `build_phase`.
-- Instance paths come from `--root-inst` plus the tree's names. A test that
+- A `fullname` is relative to the env at `--root-inst`. A test that
   builds the env under another name sets `+psslift.root=` at run time, which
   the glue reads once (one plusarg, following pssc's `+pssvm.*` shape).
 
 The pssvm executor mechanism (a request carries its executor id, mapped with
-`exec_path`) is the eventual way to route an import to its instance without
-a string field. v1 uses the string because it works today with `sv-api` and
-`comp.inst` and needs nothing from be-bc. Replacing it is a later step and a
-pure glue change.
+`exec_path`) is another way to route an import to its instance. The handle is
+used because pss-uvm-pkg provides it and it works today with `sv-api`.
 
 ### 6.6 Compositional sequences become activities
 
@@ -505,7 +507,7 @@ configures a channel through the reg model, starts `wr_seq` twice on
 register:
 
 ```pss
-component wb_env_c {
+component wb_env_c : uvm_component_c {
     // ...
     action dma_smoke_test_a {
         rand bit[8] n_wr;                 // from repeat (cfg.n_wr): a config knob
@@ -562,13 +564,14 @@ package wb_env_lift_glue_pkg;
   class wb_env_lift_imp extends pss_uvm_imp #(wb_env_c_imp_base #(uvm_object));
     // memory primitives: pss_uvm_imp's router (§7.1.1)
 
-    virtual task psslift_wr_seq(input string inst, input bit [7:0] len, input bit [31:0] addr);
-      wb_agent a; wr_seq seq;
-      a = pss_uvm_handle #(wb_agent)::get(pss_uvm_find_s(inst));  // find below set_root(), $cast
-      seq = wr_seq::type_id::create({"psslift_", inst, "_wr_seq"});
+    virtual task psslift_wr_seq(input bit [63:0] component_h, input bit [7:0] len, input bit [31:0] addr);
+      wb_sequencer seqr; wr_seq seq;
+      seqr = pss_uvm_handle #(wb_sequencer)::get(psslift_seqr(component_h, "m_seqr", "wr_seq"));  // child by name, $cast
+      if (seqr == null) return;
+      seq = wr_seq::type_id::create({"psslift_", seqr.get_full_name(), "_wr_seq"});
       if (!seq.randomize() with { len == local::len; addr == local::addr; })
         `uvm_error("PSSLIFT", $sformatf("residual constraint refused PSS values for wr_seq (len=%0d addr=%0h); see lift-report.md", len, addr))
-      seq.start(a.m_seqr);
+      seq.start(seqr);
     endtask
   endclass
 endpackage
@@ -581,8 +584,7 @@ endpackage
   run an illegal sequence.
 - Array fields pin with `foreach`; enum fields cast from the PSS integer;
   packed structs reassemble from their flattened arguments.
-- Output getters read the field of the last-run instance for that
-  `(inst, class)` pair, kept in an associative array.
+- Output getters read the field of the last-run instance of that class.
 - `stim_id`: the vm platform already calls `pssvm::set_stim_id` before each
   import (`<root>_vm_plat`), so a sequence started from the glue runs under
   the action's id; the debugger attributes its items with no bench change.
@@ -770,9 +772,8 @@ Levels:
    one that refuses.
 3. **`solve before`**: drop with a note (design) or emit and let pssc
    handle it? pssc's constraint rows do not list solve-order constraints.
-4. **Instance path field**: a `string inst` on every lifted component (design)
-   until the executor path exists. Acceptable in the generated PSS, given it
-   is a visible seam the user will read?
+4. **Instance path field**: settled. Lifted components extend pss-uvm-pkg's
+   `uvm_component_c` and pass its `component_h`; there is no `inst` string.
 5. **Where psslift lives**: its own repo in psstools (design) or a
    directory in pssc's tree for the first steps? Design says its own repo
    from day one, because the §3.2 layering rule is easier to keep across a

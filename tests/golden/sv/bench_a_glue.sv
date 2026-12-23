@@ -35,6 +35,7 @@ package bus_agent_c_lift_glue_pkg;
       bench_a::burst_write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_seqr(component_h, "", "burst_write_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
       seq = bench_a::burst_write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_burst_write_seq"});
       if (!seq.randomize() with {
             base_addr == local::base_addr;
@@ -51,6 +52,7 @@ package bus_agent_c_lift_glue_pkg;
       bench_a::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "", "read_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
       seq = bench_a::read_seq::type_id::create({"psslift_", seqr.get_full_name(), "_read_seq"});
       if (!seq.randomize() with {
             addr == local::addr;
@@ -94,6 +96,7 @@ package bus_agent_c_lift_glue_pkg;
       bench_a::types_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "", "types_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
       seq = bench_a::types_seq::type_id::create({"psslift_", seqr.get_full_name(), "_types_seq"});
       // t_wide: not passed (wider than 64 bits); randomize picks it
       if (!seq.randomize() with {
@@ -131,6 +134,7 @@ package bus_agent_c_lift_glue_pkg;
       bench_a::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_seqr(component_h, "", "write_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
       seq = bench_a::write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_write_seq"});
       if (!seq.randomize() with {
             base_addr == local::base_addr;

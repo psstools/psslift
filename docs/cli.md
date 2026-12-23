@@ -70,12 +70,15 @@ elaborate (only the report is written), `psslift.toml` is not valid, or
 
 ### The Python engine
 
-`--engine py` runs a lifted model, but not everything pss-uvm-pkg offers to PSS
-you add to it:
+`--engine py` cannot run a model lifted with `--env`, and `psslift uvm` prints
+a warning when given both. The outputs are still written.
 
-- No import can be called while the model is built. A component that extends
-  `uvm_component_c`, or that reads `pss_uvm_cfg_int_s` in `init_down`, stops
-  with `construct-yield` and the model is not created.
+- No import can be called while the model is built. A component that sets the
+  `fullname` of a `uvm_component_c`, as every lifted env does for its agents,
+  or that reads `pss_uvm_cfg_int_s` in `init_down`, stops with
+  `construct-yield`, and the model is not created.
+- Without `--env`, a lifted model can run when every sequence it starts has a
+  `[sequencer]` path in `psslift.toml` and nothing sets a `fullname`.
 - The UVM verbosity does not decide which PSS messages are shown.
 
 ## `psslift observe`

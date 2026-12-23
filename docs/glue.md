@@ -21,21 +21,20 @@ The runtime is pssc's C engine, a DPI library with no Python in the simulator.
 With `--engine py` it is pssc's Python VM instead: `flow.yaml` also compiles
 pyhdl-if's `pyhdl_if.sv` first, links its library and puts pssc on the
 simulation's `PYTHONPATH`, so pyhdl-if must be installed beside pssc. The
-Python VM runs a lifted model, but [not all of
-pss-uvm-pkg](cli.md#the-python-engine).
+Python VM [cannot run a model lifted with `--env`](cli.md#the-python-engine).
 
 ## One task per lifted sequence
 
 Each lifted sequence becomes a PSS action whose `exec body` calls an import
-named after the class, with the component's `inst` first and then each
-field the action randomized:
+named after the class, with the handle of the component's UVM
+component first and then each field the action randomized:
 
 ```pss
 # tests/golden/pss/bench_a_actions.pss
     action write_seq_a : bus_base_seq_a {
         rand bit[32] wdata;
         exec body {
-            psslift_write_seq(comp.inst, base_addr, count, wdata);
+            psslift_write_seq(comp.component_h, base_addr, count, wdata);
         }
     }
 ```
@@ -44,12 +43,13 @@ The glue implements that import as a task of `<comp>_lift_imp`:
 
 ```systemverilog
 # tests/golden/sv/bench_a_glue.sv
-    virtual task psslift_write_seq(input string inst, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
+    virtual task psslift_write_seq(input bit [63:0] component_h, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
       bench_a::bus_sequencer seqr;
       bench_a::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(pss_uvm_find_s(inst));
-      seq = bench_a::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
+      seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_seqr(component_h, "", "write_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
+      seq = bench_a::write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_write_seq"});
       if (!seq.randomize() with {
             base_addr == local::base_addr;
             count == local::count;
@@ -61,35 +61,49 @@ The glue implements that import as a task of `<comp>_lift_imp`:
     endtask
 ```
 
-- **`inst` names the sequencer.** `pss_uvm_find_s(path)` finds the component,
-  and `pss_uvm_handle #(T)::get()` casts it to the sequence's `p_sequencer`
-  type (or `uvm_sequencer_base` when it declares none). A path that names
-  nothing, or a component of the wrong type, is a `uvm_fatal`.
+- **`component_h` is the handle of a UVM component.** Every lifted component
+  extends pss-uvm-pkg's `uvm_component_c`, which looks up the component its
+  `fullname` names when the model is created and keeps the handle. The glue
+  casts it to the sequence's `p_sequencer` type (or `uvm_sequencer_base` when
+  it declares none); a component of the wrong type is a `uvm_fatal`.
 
-  With `--env`, `comp.inst` is the instance path of the agent the action
-  sits in (see [Component tree](rules.md#component-tree)), and the task
-  appends the sequencer's name to it:
+  With `--env`, `comp` is the agent the action sits in (see
+  [Component tree](rules.md#component-tree)), and `psslift_seqr` finds the
+  sequencer below it by name:
 
   ```systemverilog
-  seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_find({inst, ".seqr"}));
+  seqr = pss_uvm_handle #(bench_a::bus_sequencer)::get(psslift_seqr(component_h, "seqr", "write_seq"));
   ```
 
-  `psslift_find` is a function of the import object. It takes the path of the
-  lifted env (`--root-inst`, here `uvm_test_top.env`) off the front, and looks
-  the rest up below the component given to `set_root()`. The host sequence
-  gives it the env at `+psslift.root=<path>`, or the lifted one without that
-  plusarg, so one lifted model runs on another instance of the same env.
+  Each `fullname` is relative to the env given to `set_root()`. The host
+  sequence gives it the env at `+psslift.root=<path>`, or the lifted one
+  (`--root-inst`, here `uvm_test_top.env`) without that plusarg, so one lifted
+  model runs on another instance of the same env. The root component's own
+  `fullname` stays empty and its `component_h` null, which the glue takes as
+  that env.
 
-  An action placed in the root component (its sequence is unbound, or runs
-  on more than one agent) and every action without `--env` pass `inst` as it
-  is. For those, name the sequencer in `psslift.toml`: an action whose
-  sequence (or a base of it) has an entry passes that path instead of
-  `comp.inst`, and `"*"` covers every such sequence:
+  Without `--env` there is one component and nothing sets its `fullname`: set
+  it to the sequencer's path in PSS you add (`exec init_down` of a component
+  that holds it, or of the component itself).
+
+  An action placed in the root component because its sequence is unbound, or
+  runs on more than one agent, and any action without `--env`, can instead get
+  its sequencer from `psslift.toml`. An action whose sequence (or a base of
+  it) has an entry passes `pss_uvm_find("<path>")` instead of
+  `comp.component_h`, and `"*"` covers every such sequence:
 
   ```toml
   [sequencer]
   "*" = "uvm_test_top.env.agent.seqr"
   ```
+- **A component the env did not create.** psslift gives a component created
+  under a condition its name through `psslift_optional_s("<path>")`, a function
+  of the import object that returns `""` when the env has no such component.
+  The model is created all the same, and an action that runs on the missing
+  component is a `uvm_fatal` naming its sequence. PSS does not know which
+  components are missing: when you leave one out, constrain `comp` to one that
+  exists. Any other `fullname` that finds nothing stops the model from being
+  created.
 - **The sequence comes from the factory**, so the bench's type overrides
   still apply.
 - **Randomize is pinned.** Every value PSS chose is pinned with
@@ -113,7 +127,7 @@ A sequence with more fields than one import can carry gets
 A public field the sequence sets in its body (`rdata` of a read) comes back
 through a getter, `psslift_<cls>_get_<field>()`; in SV it is a task with the
 value as its output `status`, as pssc declares it. It reads the last `<cls>` the glue
-started, whatever its `inst`, so the model calls it right after the import
+started, on whatever component, so the model calls it right after the import
 in the same `exec` block:
 
 ```pss

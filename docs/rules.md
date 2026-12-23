@@ -251,7 +251,7 @@ Residual items, one per reason:
 - **The sequencer is a resource.** The first action of each chain locks the
   agent's sequencer, so two sequences never run on it at once.
 - **Starting the sequence.** A concrete action calls
-  `psslift_<class>(inst, ...)` with its lifted rand fields in declaration
+  `psslift_<class>(comp.component_h, ...)` with its lifted rand fields in declaration
   order, inherited ones first. The SV side creates the sequence, randomizes
   it with those values fixed, and starts it.
 - **Outputs.** A public non-rand field the sequence writes and never reads first
@@ -284,7 +284,7 @@ Residual items, one per reason:
         bit[32]      rdata;
         lock seqr_r seqr;
         exec body {
-            psslift_read_seq(comp.inst, addr);
+            psslift_read_seq(comp.component_h, addr);
             rdata = psslift_read_seq_get_rdata();
         }
     }
@@ -295,7 +295,7 @@ Residual items, one per reason:
     action write_seq_a : bus_base_seq_a {
         rand bit[32] wdata;
         exec body {
-            psslift_write_seq(comp.inst, base_addr, count, wdata);
+            psslift_write_seq(comp.component_h, base_addr, count, wdata);
         }
     }
 ```
@@ -308,14 +308,14 @@ What pssc can pass to SV shapes the calls:
   parameter per element (`t_fixed_0`, `t_fixed_1`, ...), a struct one per
   member (`t_struct_lo`). A wider field is not passed; the report lists it,
   and the SV side leaves it to `randomize`.
-- **At most 16 arguments per call.** When the instance path and the
+- **At most 16 arguments per call.** When the component handle and the
   parameters do not fit, the first ones go through
   `psslift_<class>_args<k>(...)` calls of 16 each, and the last call starts
   the sequence.
 
 ```pss
 # tests/golden/pss/bench_a_actions.pss
-import target function void psslift_types_seq(string inst, bit[4] t_struct_hi, bit[8] t_fixed_0, bit[8] t_fixed_1, bit[8] t_fixed_2, bit[8] t_fixed_3, op_e t_enums_0, op_e t_enums_1);
+import target function void psslift_types_seq(chandle component_h, bit[4] t_struct_hi, bit[8] t_fixed_0, bit[8] t_fixed_1, bit[8] t_fixed_2, bit[8] t_fixed_3, op_e t_enums_0, op_e t_enums_1);
 import target function void psslift_types_seq_args0(bit t_bit, bit[8] t_bits, bit[8] t_ubyte, bit[64] t_ulong, bit[8] t_alias, int[12] t_sbits, int[8] t_byte, int[16] t_short, int[64] t_long, bit[4] t_logic, bit t_reg, int t_integer, int t_int, op_e t_enum, speed_e t_cenum, bit[4] t_struct_lo);
 ```
 
@@ -323,7 +323,7 @@ import target function void psslift_types_seq_args0(bit t_bit, bit[8] t_bits, bi
 # tests/golden/pss/bench_a_actions.pss
         exec body {
             psslift_types_seq_args0(t_bit, t_bits, t_ubyte, t_ulong, t_alias, t_sbits, t_byte, t_short, t_long, t_logic, t_reg, t_integer, t_int, t_enum, t_cenum, t_struct.lo);
-            psslift_types_seq(comp.inst, t_struct.hi, t_fixed[0], t_fixed[1], t_fixed[2], t_fixed[3], t_enums[0], t_enums[1]);
+            psslift_types_seq(comp.component_h, t_struct.hi, t_fixed[0], t_fixed[1], t_fixed[2], t_fixed[3], t_enums[0], t_enums[1]);
         }
 ```
 
@@ -346,10 +346,13 @@ Without `--env`, every action goes into one component (`--comp`).
   gets `<member>_r` and `<member>_p` per sequencer member. The first action
   of each chain locks it, so two sequences never run on one sequencer at
   once.
-- **Instance paths.** Every component has `string inst`, its UVM instance
-  path. The root's `exec init_down` sets its own (`--root-inst`, default
-  `uvm_test_top.env`) and every descendant's, so a class instantiated twice
-  gets two paths, and the glue finds each sequencer under `comp.inst`.
+- **UVM components.** Every component extends pss-uvm-pkg's
+  `uvm_component_c`, whose `component_h` is the handle of the UVM component
+  named by `fullname`. The root's `exec init_down` sets the `fullname` of every
+  descendant, relative to the env the model runs in (`--root-inst`, or
+  `+psslift.root=` in the simulation), so a class instantiated twice gets two
+  handles, and the glue finds each sequencer under its own. The root's
+  `fullname` stays empty and its `component_h` null: it stands for that env.
 - **Where an action goes.** A chain of lifted actions (a base and the
   actions extending it) goes into the component holding the sequencer its
   concrete sequences are bound to: through `p_sequencer`, the `start()`
@@ -362,35 +365,35 @@ Without `--env`, every action goes into one component (`--comp`).
   their sequencer under their component.
 - **Conditional children.** A child created only under a condition
   (`if (cfg.has_agent)`) is lifted as always present, with a
-  `// created if <cond>` comment and an `elaboration` warning.
+  `// created if <cond>` comment and an `elaboration` warning. Its `fullname`
+  goes through `psslift_optional_s`, so the model is also created when the env
+  left the child out; [only an action that runs on it
+  fails](glue.md#one-task-per-lifted-sequence).
 
 Bench A's env holds the virtual sequencer `vseqr` itself, so its component
 gets a `seqr_r` pool as well as its two agents:
 
 ```pss
 # tests/golden/pss/bench_a_env.pss
-component bench_a_env_c {
+component bench_a_env_c : uvm_component_c {
     resource seqr_r {}
     pool [1] seqr_r seqr_p;
     bind seqr_p *;
     bus_agent_c agent;
     bus_agent_c agent2;
-    string      inst;  // UVM instance path, set by the root's init_down
 
     exec init_down {
-        inst = "uvm_test_top.env";
-        agent.inst = "uvm_test_top.env.agent";
-        agent2.inst = "uvm_test_top.env.agent2";
+        agent.fullname = "agent";
+        agent2.fullname = "agent2";
     }
 ```
 
 ```pss
 # tests/golden/pss/bench_a_env.pss
-component bus_agent_c {
+component bus_agent_c : uvm_component_c {
     resource seqr_r {}
     pool [1] seqr_r seqr_p;
     bind seqr_p *;
-    string inst;  // UVM instance path, set by the root's init_down
 ```
 
 To run an action on one agent instance only, constrain its `comp` from an

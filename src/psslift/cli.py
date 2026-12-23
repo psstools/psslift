@@ -80,7 +80,7 @@ def _parser() -> argparse.ArgumentParser:
     uvm.add_argument("--engine", choices=("c", "py"), default="c",
                      help="the PSS engine in the simulation: c (the C engine, "
                           "the default) or py (pyvm over pyhdl-if, which "
-                          "cannot run all of pss-uvm-pkg)")
+                          "cannot run a model lifted with --env)")
     uvm.add_argument("--pss-uvm", metavar="DIR",
                      help="the pss-uvm-pkg source tree flow.yaml compiles "
                           "(default: $PSS_UVM, else packages/pss-uvm-pkg here "
@@ -223,6 +223,10 @@ def _uvm(args: argparse.Namespace) -> int:
                        tree=tree_rows)
     report.write(rep, out)
 
+    if args.engine == "py" and args.env:
+        print("psslift uvm: warning: --engine py cannot run a model lifted "
+              "with --env: it cannot look up UVM components while the model "
+              "is created; use --engine c", file=sys.stderr)
     top = args.top or [i.name for i in fe.compilation.getRoot().topInstances]
     if not top:
         print("psslift uvm: no flow.yaml: the bench has no top module "

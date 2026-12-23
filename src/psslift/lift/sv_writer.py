@@ -121,6 +121,7 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
                 f"    {HANDLE} = pss_uvm_handle_table::to_handle(get_root());"]
     out += [f"  seqr = pss_uvm_handle #({seqr})::get("
             f"psslift_seqr({HANDLE}, \"{sub or ''}\", \"{short}\"));",
+            "  if (seqr == null) return;  // the fatal is out; $finish may return",
             f"  seq = {cls}::type_id::create("
             f"{{\"psslift_\", seqr.get_full_name(), \"_{short}\"}});"]
     out += [f"  // {f}: not passed (wider than 64 bits); randomize picks it"

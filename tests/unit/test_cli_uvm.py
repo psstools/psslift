@@ -216,3 +216,13 @@ def test_a_wrong_pss_uvm_writes_no_flow(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "no flow.yaml: --pss-uvm names" in err
     assert not (tmp_path / "o" / "flow.yaml").exists()
+
+
+def test_py_engine_with_env_warns(tmp_path, capsys):
+    """pyvm cannot look UVM components up while the model is created."""
+    argv = ["uvm", str(BENCH_A), str(BENCH_A.with_name("bench_a_tb.sv")),
+            "--config", str(tmp_path / "none.toml"), "--env", "bench_a_env",
+            "-o", str(tmp_path)]
+    for engine, warned in (("py", True), ("c", False)):
+        assert cli.main(argv + ["--engine", engine]) == 0
+        assert ("--engine py cannot run" in capsys.readouterr().err) is warned

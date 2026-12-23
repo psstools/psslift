@@ -17,6 +17,7 @@ package dpram_env_c_lift_glue_pkg;
       dpram_tb_pkg::burst_write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "seqr", "burst_write_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
       seq = dpram_tb_pkg::burst_write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_burst_write_seq"});
       if (!seq.randomize() with {
             base == local::base;
@@ -40,6 +41,7 @@ package dpram_env_c_lift_glue_pkg;
       dpram_tb_pkg::rand_rw_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "seqr", "rand_rw_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
       seq = dpram_tb_pkg::rand_rw_seq::type_id::create({"psslift_", seqr.get_full_name(), "_rand_rw_seq"});
       if (!seq.randomize() with {
             is_write == local::is_write;
@@ -56,6 +58,7 @@ package dpram_env_c_lift_glue_pkg;
       dpram_tb_pkg::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "seqr", "read_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
       seq = dpram_tb_pkg::read_seq::type_id::create({"psslift_", seqr.get_full_name(), "_read_seq"});
       if (!seq.randomize() with {
             raddr == local::raddr;
@@ -70,6 +73,7 @@ package dpram_env_c_lift_glue_pkg;
       dpram_tb_pkg::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "seqr", "write_seq"));
+      if (seqr == null) return;  // the fatal is out; $finish may return
       seq = dpram_tb_pkg::write_seq::type_id::create({"psslift_", seqr.get_full_name(), "_write_seq"});
       if (!seq.randomize() with {
             waddr == local::waddr;

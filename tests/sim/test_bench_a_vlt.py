@@ -9,6 +9,8 @@ P2.6: an action constrained to one of the env's two agents runs only on
 that agent's sequencer; ``+psslift.root=`` moves the lookup to another env.
 P3a.6: the lifted virtual sequence vseq_mix starts its sequences on the
 same sequencers, in the same order, as vseq_mix run natively (``vseq_test``).
+Q2 (docs/plan/pss-uvm-pkg-plan.md): a model whose env left out a component it
+creates under a condition still runs on the components that exist.
 Logs stay under ``tmp_path``."""
 import os
 import re
@@ -45,8 +47,9 @@ def _run(out, env, **params):
     return (out / "rundir" / "bench_a_env_c_lift.run" / "sim.log").read_text()
 
 
-def _lift(out, export):
-    """Lift Bench A's *export* into *out*; the env to run its flow with."""
+def _lift(out, export, tb=BENCH / "bench_a_tb.sv"):
+    """Lift Bench A's *export* into *out*; the env to run its flow with.
+    *tb*: the testbench file, for a changed copy of it."""
     if shutil.which("verilator", path=_path()) is None:
         pytest.skip("no verilator")
     toml = out / "psslift.toml"
@@ -55,7 +58,7 @@ def _lift(out, export):
                PYTHONPATH=str(ROOT / "src"))
     lift = subprocess.run(
         [sys.executable, "-m", "psslift", "uvm",
-         str(BENCH / "bench_a.sv"), str(BENCH / "bench_a_tb.sv"),
+         str(BENCH / "bench_a.sv"), str(tb),
          "--config", str(toml), "--env", "bench_a_env",
          "--top", "bench_a_top", "--export", export,
          "--test-base", "bench_a_tb::bench_a_base_test",
@@ -180,6 +183,37 @@ def test_root_override_moves_the_lookup(tmp_path):
     log = _run(tmp_path, env, export="bench_a_env_c::steer_a",
                root="uvm_test_top.other")
     assert "no component at 'uvm_test_top.other'" in log
+    assert "[BUS_ITEM]" not in log
+
+
+# agent2 is created only with +with_agent2, which no run here passes. The model
+# is created all the same; an action on agent runs, one on agent2 is a fatal
+# that names the sequence.
+NO_AGENT2 = {
+    'agent2 = bus_agent::type_id':
+        'if ($test$plusargs("with_agent2")) agent2 = bus_agent::type_id',
+    'vseqr.seqr2 = agent2.seqr;': 'if (agent2 != null) vseqr.seqr2 = agent2.seqr;',
+    'env.agent.drv.n_items + env.agent2.drv.n_items': 'env.agent.drv.n_items'}
+
+
+def test_env_without_a_conditional_agent(tmp_path):
+    text = (BENCH / "bench_a_tb.sv").read_text()
+    for old, new in NO_AGENT2.items():
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    tb = tmp_path / "bench_a_tb.sv"
+    tb.write_text(text)
+    env = _lift(tmp_path, "bus_agent_c::write_seq_a", tb)
+    pss = tmp_path / "bench_a_env_c_lift.pss"
+    assert 'agent2.fullname = psslift_optional_s("agent2");' in pss.read_text()
+    with open(pss, "a") as f:
+        f.write(STEER.format(agent="agent"))
+        f.write(STEER.format(agent="agent2").replace("steer_a", "steer_absent_a"))
+    log = _run(tmp_path, env, export="bench_a_env_c::steer_a", count=5)
+    assert log.count("[BUS_ITEM] uvm_test_top.env.agent.drv ") == 5
+    assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+    log = _run(tmp_path, env, export="bench_a_env_c::steer_absent_a")
+    assert "write_seq has no UVM component to run in" in log
     assert "[BUS_ITEM]" not in log
 
 
