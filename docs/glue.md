@@ -54,8 +54,10 @@ The glue implements that import as a task of `<comp>_lift_imp`:
             base_addr == local::base_addr;
             count == local::count;
             wdata == local::wdata;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of write_seq refused the PSS values (base_addr='h%0h count='h%0h wdata='h%0h); see lift-report.md", base_addr, count, wdata))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask
@@ -111,7 +113,9 @@ The glue implements that import as a task of `<comp>_lift_imp`:
   stay in force, lifted or not. When the bench's constraints refuse the PSS
   values (a residual the PSS model could not express, or a constraint that
   differs between the two), the task reports a `uvm_error` naming the class
-  and the values, and starts the sequence anyway, with the values it had before randomize.
+  and the values, and does not start the sequence: after a failed `randomize`
+  its fields hold values that neither PSS nor the bench chose. The action
+  ends, its outputs read as 0, and the scenario goes on.
   Array elements and struct members are pinned one by one; enums compare as
   integers.
 - **Settings are assigned.** A field that is not `rand` but that PSS can set
@@ -202,6 +206,20 @@ It drives no items itself, so start it on a null sequencer:
 objection held, and reports a `uvm_error` unless `passed()`. It extends
 `uvm_test` unless you pass `--test-base`; name the package that declares
 that base with `--test-import` so the test package imports it.
+
+What must run beside the PSS scenario, such as an interrupt service that loops
+until the test ends, belongs in that base. The generated `run_phase` does not
+call `super.run_phase`, so start it earlier:
+
+```systemverilog
+# tests/fixtures/bench_b/bench_b_tb.sv
+    function void start_of_simulation_phase(uvm_phase phase);
+      super.start_of_simulation_phase(phase);
+      fork
+        start_isr();
+      join_none
+    endfunction
+```
 
 ```bash
 psslift uvm -f bench.f --comp bus_agent_c --test-base my_base_test --test-import my_test_pkg -o lifted

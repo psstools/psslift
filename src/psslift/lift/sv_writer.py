@@ -181,7 +181,8 @@ def _randomize(s: Union[SeqClass, ObjClass], sv: str,
                pinned: Sequence[Tuple[Arg, str]], unpassed: Sequence[str]
                ) -> List[str]:
     """Assign the settings of *sv*, an *s*, and randomize it with the rest of
-    *pinned* held."""
+    *pinned* held. When that fails, *sv* has values nobody chose (simulators
+    differ), so the task ends there and the sequence does not start."""
     short = short_name(s.cls)
     out: List[str] = []
     names = {f.name for f in settings(s)}
@@ -198,13 +199,13 @@ def _randomize(s: Union[SeqClass, ObjClass], sv: str,
         out += [f"      {line}" for line in _pins(s, pinned, sv)]
         fmt = " ".join(f"{n}={_fmt(t)}" for (n, t, _), _v in pinned)
         vals = ", ".join(v for _a, v in pinned)
-        out += ["      })",
+        out += ["      }) begin",
                 f"    `uvm_error(\"PSSLIFT\", $sformatf(\"a constraint of {short} "
                 f"refused the PSS values ({fmt}); see lift-report.md\", {vals}))"]
     else:
-        out.append(f"  if (!{sv}.randomize())")
+        out.append(f"  if (!{sv}.randomize()) begin")
         out.append(f"    `uvm_error(\"PSSLIFT\", \"{short} failed to randomize\")")
-    return out
+    return out + ["    return;  // not started: its values are not PSS's", "  end"]
 
 
 def _start_task(s: SeqClass, seqr: str, args,
@@ -375,10 +376,11 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
             body += ["",
                      _proto("task", getter_name(cls, f.name), [(_ID, SEQ_ID)],
                             ret),
+                     f"  status = {zero};",
+                     f"  if ({SEQ_ID} == 0) return;  // not started; the error is out",
                      f"  if (!{_runs(cls)}.exists({SEQ_ID})) begin",
                      f"    `uvm_error(\"PSSLIFT\", \"{getter_name(cls, f.name)}: "
                      f"no {short_name(cls)} to read with this {SEQ_ID}\")",
-                     f"    status = {zero};",
                      "    return;",
                      "  end",
                      f"  status = {val};"]

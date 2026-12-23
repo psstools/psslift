@@ -45,8 +45,10 @@ package bus_agent_c_lift_glue_pkg;
             base_addr == local::base_addr;
             wdata == local::wdata;
             tag == local::tag;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of burst_write_seq refused the PSS values (base_addr='h%0h wdata='h%0h tag=%0d); see lift-report.md", base_addr, wdata, tag))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask
@@ -61,8 +63,10 @@ package bus_agent_c_lift_glue_pkg;
       seq = bench_a::read_seq::type_id::create({"psslift_", seqr.get_full_name(), "_read_seq"});
       if (!seq.randomize() with {
             addr == local::addr;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of read_seq refused the PSS values (addr='h%0h); see lift-report.md", addr))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
       status = ++psslift_id;
@@ -70,9 +74,10 @@ package bus_agent_c_lift_glue_pkg;
     endtask
 
     virtual task psslift_read_seq_get_rdata(output bit [31:0] status, input bit [63:0] psslift_seq);
+      status = 0;
+      if (psslift_seq == 0) return;  // not started; the error is out
       if (!psslift_read_seq__runs.exists(psslift_seq)) begin
         `uvm_error("PSSLIFT", "psslift_read_seq_get_rdata: no read_seq to read with this psslift_seq")
-        status = 0;
         return;
       end
       status = psslift_read_seq__runs[psslift_seq].rdata;
@@ -138,8 +143,10 @@ package bus_agent_c_lift_glue_pkg;
             t_fixed[3] == local::t_fixed_3;
             int'(t_enums[0]) == int'(local::t_enums_0);
             int'(t_enums[1]) == int'(local::t_enums_1);
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of types_seq refused the PSS values (t_bit=%0d t_bits=%0d t_ubyte=%0d t_ulong='h%0h t_alias=%0d t_sbits=%0d t_byte=%0d t_short=%0d t_long=%0d t_logic=%0d t_reg=%0d t_integer=%0d t_int=%0d t_enum=%0d t_cenum=%0d t_struct_lo=%0d t_struct_hi=%0d t_fixed_0=%0d t_fixed_1=%0d t_fixed_2=%0d t_fixed_3=%0d t_enums_0=%0d t_enums_1=%0d); see lift-report.md", psslift_sent.t_bit, psslift_sent.t_bits, psslift_sent.t_ubyte, psslift_sent.t_ulong, psslift_sent.t_alias, psslift_sent.t_sbits, psslift_sent.t_byte, psslift_sent.t_short, psslift_sent.t_long, psslift_sent.t_logic, psslift_sent.t_reg, psslift_sent.t_integer, psslift_sent.t_int, psslift_sent.t_enum, psslift_sent.t_cenum, psslift_sent.t_struct_lo, t_struct_hi, t_fixed_0, t_fixed_1, t_fixed_2, t_fixed_3, t_enums_0, t_enums_1))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask
@@ -155,8 +162,10 @@ package bus_agent_c_lift_glue_pkg;
             base_addr == local::base_addr;
             count == local::count;
             wdata == local::wdata;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of write_seq refused the PSS values (base_addr='h%0h count='h%0h wdata='h%0h); see lift-report.md", base_addr, count, wdata))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask

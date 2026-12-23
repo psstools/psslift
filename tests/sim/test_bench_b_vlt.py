@@ -52,8 +52,9 @@ def test_native(tmp_path):
     assert "hs=1" in log and "hs=0" in log and "[HS_ITEM]" in log
 
 
-def _lift(out, export):
-    """Lift Bench B's *export* into *out*; the env to run its flow with."""
+def _lift(out, export, base="bench_b_base_test"):
+    """Lift Bench B's *export* into *out*, its test derived from *base*; the
+    env to run its flow with."""
     if shutil.which("verilator", path=_path()) is None:
         pytest.skip("no verilator")
     toml = out / "psslift.toml"
@@ -64,7 +65,7 @@ def _lift(out, export):
          *(str(BENCH / f"bench_b_{f}.sv") for f in ("ral", "env", "seq", "tb")),
          "--config", str(toml), "--env", "bench_b_env_pkg::dma_env",
          "--root-inst", "uvm_test_top.env", "--top", "bench_b_top",
-         "--export", export, "--test-base", "bench_b_tb::bench_b_base_test",
+         "--export", export, "--test-base", f"bench_b_tb::{base}",
          "--test-import", "bench_b_tb", "-o", str(out)],
         env=env, capture_output=True, text=True)
     (out / "lift.log").write_text(lift.stdout + lift.stderr)
@@ -187,3 +188,91 @@ def test_object_contents(tmp_path):
     got = run("poll_a")
     assert {ch for ch, _ in got} > {0, 1} and len({w for _, w in got}) > 2
     assert {ch for ch, _ in run("two_ch_a")} == {0, 1}
+
+
+PROGRAM = """
+extend component dma_env_c {
+    action by_hand_a {
+        dma_cfg_seq_a cfg;
+        constraint cfg.xfer.ch == 1;
+        constraint cfg.xfer.words == 3;
+        constraint cfg.xfer.int_en == 0;
+        constraint default cfg.xfer.hs == 1;
+        hs_agent_c::hs_req_seq_a req;
+        constraint default req.ch == 1;
+        constraint default req.n_req == 3;
+        dma_word_vseq_a after;
+        constraint after.ch == 3;
+        activity { cfg; req; after; }
+    }
+    action idle_a : dma_cfg_seq_a { constraint default start == 0; }
+}
+"""
+
+
+# dma_cfg_seq only programs a channel. PSS puts together what dma_xfer_seq
+# does in SV: program, then give one request per word. The access after it
+# lets the last word move before the test ends (DMA_CHECK if it did not).
+def test_programmed_by_hand(tmp_path):
+    env = _lift(tmp_path, "dma_env_c::dma_cfg_seq_a")
+    with open(tmp_path / "dma_env_c_lift.pss", "a") as f:
+        f.write(PROGRAM)
+
+    def run(export):
+        log = _run(tmp_path, env, export=f"dma_env_c::{export}", count=3)
+        assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+        done = int(re.search(r"(\d+) transfers checked", log).group(1))
+        return done, re.findall(
+            r"\[DMA_XFER\] ch=(\d+) .* words=(\d+) .* hs=(\d)", log)
+
+    assert run("by_hand_a") == (3, [("1", "3", "1")] * 3)
+    # `start`, a field of the sequence, is off: nothing is transferred.
+    assert run("idle_a") == (0, [])
+
+
+INTERRUPT = """
+extend component dma_env_c {
+    action int_a : dma_xfer_seq_a { constraint xfer.int_en == 1; }
+    action isr_once_a : dma_isr_vseq_a { constraint default stop_req == 1; }
+}
+"""
+
+
+# A transfer with int_en waits for the bench's interrupt service, which the
+# test base runs. That service is dma_isr_vseq, which loops until another
+# thread sets stop_req: the report warns about it, and from PSS it ends only
+# if stop_req is set from the start (it then just unmasks the interrupts).
+def test_transfers_end_by_interrupt(tmp_path):
+    env = _lift(tmp_path, "dma_env_c::dma_xfer_seq_a", "bench_b_isr_test")
+    with open(tmp_path / "dma_env_c_lift.pss", "a") as f:
+        f.write(INTERRUPT)
+
+    def run(export):
+        log = _run(tmp_path, env, export=f"dma_env_c::{export}", count=COUNT)
+        assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+        return [int(re.search(rf"(\d+) {what}", log).group(1))
+                for what in ("transfers checked", "interrupts")]
+
+    assert run("int_a") == [COUNT, COUNT]
+    # Here SV chooses how each of the parallel transfers ends.
+    done, irqs = run("dma_par_vseq_a")
+    assert done > COUNT and 0 < irqs < done
+    assert run("isr_once_a") == [0, 0]
+
+
+# With src's alignment gone from the lifted model, PSS picks any address; the
+# bench's own c_align then refuses the pinned randomize of the object. That
+# transfer is reported and not started, so the bench sees none that is wrong.
+def test_deleted_object_constraint_is_refused(tmp_path):
+    env = _lift(tmp_path, "dma_env_c::dma_xfer_seq_a")
+    pss = tmp_path / "dma_env_c_lift.pss"
+    text = pss.read_text()
+    cut = text.replace("        src[1:0] == 0;\n", "")
+    assert cut != text, "no src alignment in the lifted PSS"
+    pss.write_text(cut + OBJECTS)
+    log = _run(tmp_path, env, export="dma_env_c::poll_a", count=5)
+    assert "a constraint of dma_xfer refused the PSS values" in log
+    assert "UVM_ERROR :    0" not in log and "UVM_FATAL :    0" in log
+    assert "[DMA_CHECK]" not in log and "[DMA_DATA]" not in log
+    refused = log.count("refused the PSS values")
+    assert refused + log.count("[DMA_XFER] ch=") == 5

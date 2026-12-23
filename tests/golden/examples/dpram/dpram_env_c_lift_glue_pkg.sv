@@ -30,8 +30,10 @@ package dpram_env_c_lift_glue_pkg;
             bdata[5] == local::bdata_5;
             bdata[6] == local::bdata_6;
             bdata[7] == local::bdata_7;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of burst_write_seq refused the PSS values (base=%0d len='h%0h bdata_0='h%0h bdata_1='h%0h bdata_2='h%0h bdata_3='h%0h bdata_4='h%0h bdata_5='h%0h bdata_6='h%0h bdata_7='h%0h); see lift-report.md", base, len, bdata_0, bdata_1, bdata_2, bdata_3, bdata_4, bdata_5, bdata_6, bdata_7))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask
@@ -47,8 +49,10 @@ package dpram_env_c_lift_glue_pkg;
             is_write == local::is_write;
             rw_addr == local::rw_addr;
             rw_data == local::rw_data;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of rand_rw_seq refused the PSS values (is_write=%0d rw_addr=%0d rw_data='h%0h); see lift-report.md", is_write, rw_addr, rw_data))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask
@@ -62,8 +66,10 @@ package dpram_env_c_lift_glue_pkg;
       seq = dpram_tb_pkg::read_seq::type_id::create({"psslift_", seqr.get_full_name(), "_read_seq"});
       if (!seq.randomize() with {
             raddr == local::raddr;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of read_seq refused the PSS values (raddr=%0d); see lift-report.md", raddr))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask
@@ -79,8 +85,10 @@ package dpram_env_c_lift_glue_pkg;
       seq = dpram_tb_pkg::vseq_fill_check::type_id::create({"psslift_", seqr.get_full_name(), "_vseq_fill_check"});
       if (!seq.randomize() with {
             base == local::base;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of vseq_fill_check refused the PSS values (base=%0d); see lift-report.md", base))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask
@@ -96,8 +104,10 @@ package dpram_env_c_lift_glue_pkg;
       seq = dpram_tb_pkg::vseq_port_mix::type_id::create({"psslift_", seqr.get_full_name(), "_vseq_port_mix"});
       if (!seq.randomize() with {
             n == local::n;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of vseq_port_mix refused the PSS values (n='h%0h); see lift-report.md", n))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask
@@ -113,8 +123,10 @@ package dpram_env_c_lift_glue_pkg;
             waddr == local::waddr;
             wdata == local::wdata;
             wbe == local::wbe;
-          })
+          }) begin
         `uvm_error("PSSLIFT", $sformatf("a constraint of write_seq refused the PSS values (waddr=%0d wdata='h%0h wbe=%0d); see lift-report.md", waddr, wdata, wbe))
+        return;  // not started: its values are not PSS's
+      end
       seq_base = seq;
       seq_base.start(seqr);
     endtask

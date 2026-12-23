@@ -33,6 +33,23 @@ package bench_b_tb;
     endtask
   endclass
 
+  // The interrupt service runs beside whatever a derived test does: a base for
+  // a lifted test whose transfers end by interrupt.
+  class bench_b_isr_test extends bench_b_base_test;
+    `uvm_component_utils(bench_b_isr_test)
+    function new(string name, uvm_component parent); super.new(name, parent); endfunction
+    function void start_of_simulation_phase(uvm_phase phase);
+      super.start_of_simulation_phase(phase);
+      fork
+        start_isr();
+      join_none
+    endfunction
+    function void report_phase(uvm_phase phase);
+      super.report_phase(phase);
+      `uvm_info("ISR", $sformatf("%0d interrupts", m_isr.n_irq), UVM_LOW)
+    endfunction
+  endclass
+
   // Runs every virtual sequence as the bench's authors would,
   // +bench_b.count= times each.
   class native_test extends bench_b_base_test;
