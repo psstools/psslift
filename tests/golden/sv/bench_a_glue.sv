@@ -34,7 +34,7 @@ package bus_agent_c_lift_glue_pkg;
       super.new(name);
     endfunction
 
-    virtual task psslift_burst_write_seq(input bit [63:0] component_h, input bit [31:0] base_addr, input bit [31:0] wdata, input bit [3:0] tag);
+    virtual task psslift_burst_write_seq(input chandle component_h, input bit [31:0] base_addr, input bit [31:0] wdata, input bit [3:0] tag);
       bench_a::bus_sequencer seqr;
       bench_a::burst_write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -53,7 +53,7 @@ package bus_agent_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_read_seq(output bit [63:0] status, input bit [63:0] component_h, input bit [31:0] addr);
+    virtual task psslift_read_seq(output bit [63:0] status, input chandle component_h, input bit [31:0] addr);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -104,7 +104,7 @@ package bus_agent_c_lift_glue_pkg;
       psslift_types_seq__args[status].t_struct_lo = t_struct_lo;
     endtask
 
-    virtual task psslift_types_seq(input bit [63:0] component_h, input bit [63:0] psslift_args, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1);
+    virtual task psslift_types_seq(input chandle component_h, input bit [63:0] psslift_args, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::types_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -151,7 +151,7 @@ package bus_agent_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_write_seq(input bit [63:0] component_h, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
+    virtual task psslift_write_seq(input chandle component_h, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
       bench_a::bus_sequencer seqr;
       bench_a::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -172,7 +172,7 @@ package bus_agent_c_lift_glue_pkg;
 
     // The handle of the sequencer to run `seq` on: `name` below the component
     // with the handle given, or that component itself when `name` is "".
-    protected function bit [63:0] psslift_seqr(bit [63:0] component_h, string name, string seq);
+    protected function chandle psslift_seqr(chandle component_h, string name, string seq);
       uvm_component top = pss_uvm_handle #(uvm_component)::get(component_h);
       uvm_component c = top;
       if (top == null)

@@ -40,7 +40,7 @@ def test_task_pins_every_passed_value():
                             "p::seqr_t", rand_fields=(
                                 rf("len"), rf("op", ir.EnumRef("op_e")))))
     assert "class c_lift_imp extends pss_uvm_imp #(c_imp_base #(uvm_object));" in text
-    assert "virtual task psslift_s(input bit [63:0] component_h, input bit [7:0] len, " \
+    assert "virtual task psslift_s(input chandle component_h, input bit [7:0] len, " \
            "input op_e op);" in text
     assert "seqr = pss_uvm_handle #(p::seqr_t)::get(" \
         "psslift_seqr(component_h, \"\", \"s\"));" in text
@@ -88,7 +88,7 @@ def test_getters_read_the_run_with_their_id():
                                       pss_type=ir.Bit(32)) for n in ("st", "u"))))
     assert "protected p::s psslift_s__runs[bit [63:0]];" in text
     assert "virtual task psslift_s(output bit [63:0] status, " \
-        "input bit [63:0] component_h);" in text
+        "input chandle component_h);" in text
     assert "psslift_s__runs[status] = seq;" in text
     assert "virtual task psslift_s_get_st(output bit [31:0] status, " \
         "input bit [63:0] psslift_seq);" in text

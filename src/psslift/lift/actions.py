@@ -70,6 +70,9 @@ MAX_ARGS = 16
 #: values sent ahead and of a run whose outputs are read back.
 ARGS_ID = "psslift_args"
 SEQ_ID = "psslift_seq"
+#: The type of both: a number the glue counts up. Not a chandle, which SV
+#: cannot make from a number.
+ID = ir.Bit(64)
 
 #: Names the generated task has itself (``status`` is sv-api's name for a
 #: result); a parameter for a field of that name gets a ``_`` after it.
@@ -299,14 +302,14 @@ def lift_actions(seqs: Sequence[SeqClass], *,
             for h in objs:
                 unpassed += _why(h.obj, _rand_args(h.obj.rand_fields, decls)[1])
             stmts: List[ir.Stmt] = []
-            args_id = (ir.Param(ARGS_ID, ir.Chandle()),)
+            args_id = (ir.Param(ARGS_ID, ID),)
             for k, chunk in enumerate(plan.chunks):
                 name = f"{import_name(s.cls)}_args{k}"
                 params = tuple(ir.Param(n, t) for n, t, _ in chunk)
                 values = tuple(e for _, _, e in chunk)
                 if k == 0:
-                    imports.append(ir.Import(name, params, ret=ir.Chandle()))
-                    stmts.append(ir.Local(ARGS_ID, ir.Chandle(),
+                    imports.append(ir.Import(name, params, ret=ID))
+                    stmts.append(ir.Local(ARGS_ID, ID,
                                           ir.Call(name, values)))
                 else:
                     imports.append(ir.Import(name, args_id + params))
@@ -323,12 +326,12 @@ def lift_actions(seqs: Sequence[SeqClass], *,
             start = ir.Call(import_name(s.cls),
                             values + tuple(e for _, _, e in plan.last))
             imports.append(ir.Import(import_name(s.cls), params,
-                                     ret=ir.Chandle() if outs else None))
-            stmts.append(ir.Local(SEQ_ID, ir.Chandle(), start) if outs
+                                     ret=ID if outs else None))
+            stmts.append(ir.Local(SEQ_ID, ID, start) if outs
                          else ir.CallStmt(start))
             for f in outs:
                 g = getter_name(s.cls, f.name)
-                imports.append(ir.Import(g, (ir.Param(SEQ_ID, ir.Chandle()),),
+                imports.append(ir.Import(g, (ir.Param(SEQ_ID, ID),),
                                          ret=f.pss_type))
                 stmts.append(ir.Assign(ir.Ref(f.name),
                                        ir.Call(g, (ir.Ref(SEQ_ID),))))

@@ -113,7 +113,7 @@ def test_scalar_outputs_get_getters():
     a, = lift.actions
     assert [(f.name, f.rand) for f in a.fields] == [("st", False)]
     assert [i.name for i in lift.imports] == ["psslift_s", "psslift_s_get_st"]
-    assert lift.imports[0].ret == ir.Chandle()
+    assert lift.imports[0].ret == ir.Bit(64)
     assert lift.imports[1].ret == ir.Bit(32)
     start, get = a.execs[0].stmts
     assert isinstance(start, ir.Local) and start.name == "psslift_seq"
@@ -180,7 +180,7 @@ def test_every_value_is_passed_once(n, sizes):
     lift = actions.lift_actions([seq("p::s", rand_fields=many)])
     assert [len(i.params) for i in lift.imports] == sizes
     names = [p.name for i in lift.imports for p in i.params
-             if not isinstance(p.type, ir.Chandle)]
+             if p.name not in ("component_h", "psslift_args")]
     assert names == [f.name for f in many]
 
 

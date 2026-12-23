@@ -580,7 +580,7 @@ package wb_env_lift_glue_pkg;
   class wb_env_lift_imp extends pss_uvm_imp #(wb_env_c_imp_base #(uvm_object));
     // memory primitives: pss_uvm_imp's router (§7.1.1)
 
-    virtual task psslift_wr_seq(input bit [63:0] component_h, input bit [7:0] len, input bit [31:0] addr);
+    virtual task psslift_wr_seq(input chandle component_h, input bit [7:0] len, input bit [31:0] addr);
       wb_sequencer seqr; wr_seq seq;
       seqr = pss_uvm_handle #(wb_sequencer)::get(psslift_seqr(component_h, "m_seqr", "wr_seq"));  // child by name, $cast
       if (seqr == null) return;

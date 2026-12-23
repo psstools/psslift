@@ -53,7 +53,7 @@ class Str:
 
 @dataclass(frozen=True)
 class Chandle:
-    """``chandle``: a handle from pss-uvm-pkg, 64 bits in SV."""
+    """``chandle``: a handle from pss-uvm-pkg, a ``chandle`` in SV too."""
 
 
 @dataclass(frozen=True)

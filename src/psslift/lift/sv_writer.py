@@ -49,7 +49,7 @@ from typing import Collection, Dict, List, Mapping, Optional, Sequence, Tuple, U
 
 from psslift.lift import ir
 from psslift.lift.actions import (_COMPOUND, _HIDDEN, _UNSEEN, _WIDE,
-                                  ARGS_ID, HANDLE,
+                                  ARGS_ID, HANDLE, ID,
                                   SEQ_ID, ActionsLift, Arg, getter_name, import_args,
                                   import_name, objects, scalar_outputs, settings,
                                   short_name)
@@ -76,7 +76,7 @@ def sv_type(t: ir.Type) -> str:
     if isinstance(t, ir.Str):
         return "string"
     if isinstance(t, ir.Chandle):
-        return "bit [63:0]"
+        return "chandle"
     raise TypeError(f"no sv-api parameter type for {t!r}")
 
 
@@ -130,9 +130,10 @@ def _fmt(t: ir.Type) -> str:
         else "%0d"
 
 
-#: The SV type of an id (a PSS ``chandle``), and the task variable with the
-#: values sent ahead.
-_ID = sv_type(ir.Chandle())
+#: The SV types of a component handle and of an id, and the task variable with
+#: the values sent ahead.
+_HANDLE = sv_type(ir.Chandle())
+_ID = sv_type(ID)
 _SENT = "psslift_sent"
 
 #: Why a field is not passed, in a comment of the glue.
@@ -222,7 +223,7 @@ def _start_task(s: SeqClass, seqr: str, args,
     pinned: List[Tuple[Arg, str]] = \
         [(a, f"{_SENT}.{a[0]}") for chunk in args.chunks for a in chunk] + \
         [(a, a[0]) for a in args.last]
-    params = [(_ID, HANDLE)] + ([(_ID, ARGS_ID)] if args.chunks else []) + \
+    params = [(_HANDLE, HANDLE)] + ([(_ID, ARGS_ID)] if args.chunks else []) + \
         [(sv_type(t), n) for n, t, _ in args.last]
     out = [_proto("task", import_name(cls), params, _ID if has_outs else None),
            f"  uvm_component {_OWNER};" if env else f"  {seqr} seqr;",
@@ -242,7 +243,7 @@ def _start_task(s: SeqClass, seqr: str, args,
                 f"  {_SENT} = {_stash(cls)}[{ARGS_ID}];",
                 f"  {_stash(cls)}.delete({ARGS_ID});"]
     if (sub or env) and at_root:
-        out += [f"  if ({HANDLE} == 0)  // the root component is the env itself",
+        out += [f"  if ({HANDLE} == null)  // the root component is the env itself",
                 f"    {HANDLE} = pss_uvm_handle_table::to_handle(get_root());"]
     run = _OWNER if env else "seqr"
     out += [f"  {run} = pss_uvm_handle #({'uvm_component' if env else seqr})::get("
@@ -281,7 +282,7 @@ _SEQR = [
     "",
     "// The handle of the sequencer to run `seq` on: `name` below the component",
     "// with the handle given, or that component itself when `name` is \"\".",
-    f"protected function bit [63:0] psslift_seqr(bit [63:0] {HANDLE}, "
+    f"protected function chandle psslift_seqr(chandle {HANDLE}, "
     "string name, string seq);",
     f"  uvm_component top = pss_uvm_handle #(uvm_component)::get({HANDLE});",
     "  uvm_component c = top;",

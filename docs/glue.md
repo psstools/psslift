@@ -43,7 +43,7 @@ The glue implements that import as a task of `<comp>_lift_imp`:
 
 ```systemverilog
 # tests/golden/sv/bench_a_glue.sv
-    virtual task psslift_write_seq(input bit [63:0] component_h, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
+    virtual task psslift_write_seq(input chandle component_h, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
       bench_a::bus_sequencer seqr;
       bench_a::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -161,7 +161,7 @@ reads the sequence of that run:
 
 ```pss
 # tests/golden/pss/bench_a_actions.pss
-            chandle psslift_seq = psslift_read_seq(comp.component_h, addr);
+            bit[64] psslift_seq = psslift_read_seq(comp.component_h, addr);
             rdata = psslift_read_seq_get_rdata(psslift_seq);
 ```
 
@@ -176,7 +176,9 @@ something, such as a DMA channel, give each its own with a [PSS
 resource](rules.md#resources-of-your-own). UVM's arbitration, and
 `lock()` or `grab()` in a sequence, then decide the order of their items. Two
 actions started from SystemVerilog on one model, such as two host sequences
-that share `pss`, take turns: the engine runs one at a time.
+that share `pss`, overlap in the same way. Each works on a PSS state of its
+own, so a PSS resource does not keep them apart: only a `parallel` in one
+action does that.
 
 ## Memory accesses
 

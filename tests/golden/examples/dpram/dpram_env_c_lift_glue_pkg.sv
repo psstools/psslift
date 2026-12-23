@@ -12,7 +12,7 @@ package dpram_env_c_lift_glue_pkg;
       super.new(name);
     endfunction
 
-    virtual task psslift_burst_write_seq(input bit [63:0] component_h, input bit [9:0] base, input bit [31:0] len, input bit [31:0] bdata_0, input bit [31:0] bdata_1, input bit [31:0] bdata_2, input bit [31:0] bdata_3, input bit [31:0] bdata_4, input bit [31:0] bdata_5, input bit [31:0] bdata_6, input bit [31:0] bdata_7);
+    virtual task psslift_burst_write_seq(input chandle component_h, input bit [9:0] base, input bit [31:0] len, input bit [31:0] bdata_0, input bit [31:0] bdata_1, input bit [31:0] bdata_2, input bit [31:0] bdata_3, input bit [31:0] bdata_4, input bit [31:0] bdata_5, input bit [31:0] bdata_6, input bit [31:0] bdata_7);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::burst_write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -38,7 +38,7 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_rand_rw_seq(input bit [63:0] component_h, input bit is_write, input bit [9:0] rw_addr, input bit [31:0] rw_data);
+    virtual task psslift_rand_rw_seq(input chandle component_h, input bit is_write, input bit [9:0] rw_addr, input bit [31:0] rw_data);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::rand_rw_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -57,7 +57,7 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_read_seq(input bit [63:0] component_h, input bit [9:0] raddr);
+    virtual task psslift_read_seq(input chandle component_h, input bit [9:0] raddr);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::read_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -74,11 +74,11 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_vseq_fill_check(input bit [63:0] component_h, input bit [9:0] base);
+    virtual task psslift_vseq_fill_check(input chandle component_h, input bit [9:0] base);
       dpram_tb_pkg::dpram_vseqr seqr;
       dpram_tb_pkg::vseq_fill_check seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      if (component_h == 0)  // the root component is the env itself
+      if (component_h == null)  // the root component is the env itself
         component_h = pss_uvm_handle_table::to_handle(get_root());
       seqr = pss_uvm_handle #(dpram_tb_pkg::dpram_vseqr)::get(psslift_seqr(component_h, "vseqr", "vseq_fill_check"));
       if (seqr == null) return;  // the fatal is out; $finish may return
@@ -93,11 +93,11 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_vseq_port_mix(input bit [63:0] component_h, input bit [31:0] n);
+    virtual task psslift_vseq_port_mix(input chandle component_h, input bit [31:0] n);
       dpram_tb_pkg::dpram_vseqr seqr;
       dpram_tb_pkg::vseq_port_mix seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
-      if (component_h == 0)  // the root component is the env itself
+      if (component_h == null)  // the root component is the env itself
         component_h = pss_uvm_handle_table::to_handle(get_root());
       seqr = pss_uvm_handle #(dpram_tb_pkg::dpram_vseqr)::get(psslift_seqr(component_h, "vseqr", "vseq_port_mix"));
       if (seqr == null) return;  // the fatal is out; $finish may return
@@ -112,7 +112,7 @@ package dpram_env_c_lift_glue_pkg;
       seq_base.start(seqr);
     endtask
 
-    virtual task psslift_write_seq(input bit [63:0] component_h, input bit [9:0] waddr, input bit [31:0] wdata, input bit [3:0] wbe);
+    virtual task psslift_write_seq(input chandle component_h, input bit [9:0] waddr, input bit [31:0] wdata, input bit [3:0] wbe);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::write_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -133,7 +133,7 @@ package dpram_env_c_lift_glue_pkg;
 
     // The handle of the sequencer to run `seq` on: `name` below the component
     // with the handle given, or that component itself when `name` is "".
-    protected function bit [63:0] psslift_seqr(bit [63:0] component_h, string name, string seq);
+    protected function chandle psslift_seqr(chandle component_h, string name, string seq);
       uvm_component top = pss_uvm_handle #(uvm_component)::get(component_h);
       uvm_component c = top;
       if (top == null)

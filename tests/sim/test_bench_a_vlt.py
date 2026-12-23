@@ -427,9 +427,8 @@ def test_actions_on_one_sequencer_overlap(tmp_path):
     assert sorted(items) == list("111122223333")
     assert "2222" in items and "3333" in items, items
 
-    # From SystemVerilog, whether the two overlap is the PSS engine's choice
-    # (docs/plan/pss-uvm-pkg-plan.md §7); both must complete.
+    # Two host sequences on one model overlap in the same way.
     marks, items = _bursts(_run(tmp_path, env, test="two_hosts_test"))
-    assert sorted(marks) == [("end", "1"), ("end", "2"),
-                             ("start", "1"), ("start", "2")]
+    assert [m for m, _ in marks] == ["start"] * 2 + ["end"] * 2
     assert sorted(items) == list("11112222")
+    assert "1111" not in items and "2222" not in items, items
