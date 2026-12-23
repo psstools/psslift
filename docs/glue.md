@@ -114,6 +114,16 @@ The glue implements that import as a task of `<comp>_lift_imp`:
   and the values, and starts the sequence anyway, with the values it had before randomize.
   Array elements and struct members are pinned one by one; enums compare as
   integers.
+- **Settings are assigned.** A field that is not `rand` but that PSS can set
+  (see [Settings](rules.md#actions)) is assigned before `randomize()`,
+  so the sequence's constraints see its value. It is not pinned, and the
+  `uvm_error` above does not list it. When PSS does not set it, the value
+  passed is the SystemVerilog default:
+
+  ```systemverilog
+  seq.n_req = n_req;
+  void'($cast(seq.gap, int'(gap)));  // an enum
+  ```
 - **Fields that cannot be passed** (wider than 64 bits, `protected` or `local`, strings, queues) are
   left to the sequence's own randomize; the [lift report](report.md) lists
   each one.

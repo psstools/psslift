@@ -350,7 +350,8 @@ action run_five_a {
 ```
 
 `with { n_req == 5; }` alone contradicts the default and does not solve; add
-`constraint default disable s.n_req;` in the action around it first. The glue
+`constraint default disable s.n_req;` in the action around it first. Write
+the value of an enum setting with its type, `gap_e::GAP_NONE`. The glue
 assigns settings before `randomize()`. A field with no initial value has the
 default 0. A field that the sequence writes itself (in `new`, `body`, the
 other UVM hooks or what they call) is its own state, not a setting. A public

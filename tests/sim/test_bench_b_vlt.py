@@ -2,7 +2,7 @@
 §3 there, under Verilator. ``test_native``: the bench runs its own sequences
 without psslift, and its scoreboard passes them. ``test_env_handle_sequence``:
 a virtual sequence that reaches the bench through its ``env`` handle runs from
-PSS. Logs stay under ``tmp_path``."""
+PSS. ``test_settings``: a sequence's plain fields are set from PSS. Logs stay under ``tmp_path``."""
 import os
 import re
 import shutil
@@ -87,3 +87,39 @@ def test_env_handle_sequence(tmp_path):
     log = _run(tmp_path, env, count=COUNT)
     assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
     assert log.count("[DMA_WORD] ch=") == COUNT
+
+
+SETTINGS = """
+extend component dma_env_c {
+    action five_a {
+        hs_agent_c::hs_req_seq_a s;
+        constraint default s.n_req == 5;
+        constraint default s.ch == 2;
+        constraint default s.gap == gap_e::GAP_LONGEST;
+        constraint default s.gap_max == 7;
+        activity { s; }
+    }
+    action default_a {
+        activity { do hs_agent_c::hs_req_seq_a; }
+    }
+}
+"""
+
+
+# hs_req_seq sends n_req items on channel ch, with the gap that `gap` (an
+# enum) and gap_max say; none of the four is rand.
+def test_settings(tmp_path):
+    env = _lift(tmp_path, "hs_agent_c::hs_req_seq_a")
+    with open(tmp_path / "dma_env_c_lift.pss", "a") as f:
+        f.write(SETTINGS)
+
+    def items(export):
+        log = _run(tmp_path, env, export=f"dma_env_c::{export}", count=2)
+        assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+        return re.findall(r"\[HS_ITEM\] ch=(\d+) delay=(\d+)", log)
+
+    assert items("five_a") == [("2", "7")] * 10
+    # Nothing set: one request on channel 0, as in SystemVerilog.
+    got = items("default_a")
+    assert [ch for ch, _ in got] == ["0"] * 2
+    assert all(int(delay) <= 4 + 3 for _, delay in got)

@@ -289,11 +289,14 @@ package bench_b_env_pkg;
   endclass
 
   // Requests for one channel: the knobs are plain fields with defaults.
+  typedef enum bit [1:0] {GAP_NONE, GAP_RANDOM, GAP_LONGEST} gap_e;
+
   class hs_req_seq extends uvm_sequence #(hs_item);
     `uvm_object_utils(hs_req_seq)
     int unsigned            ch;
     int unsigned            n_req   = 1;
     int unsigned            gap_max = 4;
+    gap_e                   gap     = GAP_RANDOM;  // between requests
     protected rand bit [1:0] m_skew;   // extra clocks before the first request
     int unsigned            n_sent;
     function new(string name = "hs_req_seq"); super.new(name); endfunction
@@ -304,6 +307,11 @@ package bench_b_env_pkg;
         if (!it.randomize() with { ch == local::ch;
                                    delay <= gap_max + (i == 0 ? m_skew : 0); })
           `uvm_fatal("HS", "item randomize failed")
+        case (gap)
+          GAP_NONE:    it.delay = 0;
+          GAP_LONGEST: it.delay = gap_max;
+          default: ;
+        endcase
         finish_item(it);
         n_sent = i + 1;
       end
