@@ -418,7 +418,8 @@ Activity = Union[Traverse, Parallel, Repeat, ForeachA, IfA, Match, Select,
 
 @dataclass(frozen=True)
 class Action:
-    """``activity`` set makes it a compound action (design §6.6)."""
+    """``activity`` set makes it a compound action (design §6.6).
+    ``defaults``: (field, value), each a ``constraint default f == v;``."""
     name: str
     extends: Optional[str] = None
     abstract: bool = False
@@ -427,6 +428,7 @@ class Action:
     execs: Tuple[Exec, ...] = ()
     comment: Optional[str] = None
     activity: Tuple[Activity, ...] = ()
+    defaults: Tuple[Tuple[str, Expr], ...] = ()
 
 
 @dataclass(frozen=True)

@@ -109,6 +109,7 @@ def getter_name(cls: str, field: str) -> str:
 
 _WIDE = "§6.4: wider than the 64 bits sv-api passes"
 _HIDDEN = "§6.4: protected or local in its class"
+_COMPOUND = "§6.4: the action is an activity"
 
 #: One import parameter: its name, PSS type and the field part it passes
 #: (``t_fixed_0``, ``bit[8]``, ``t_fixed[0]``).
@@ -117,7 +118,7 @@ Arg = Tuple[str, ir.Type, ir.Expr]
 
 @dataclass(frozen=True)
 class ImportArgs:
-    """How a concrete sequence's rand fields reach SV: ``chunks`` go first
+    """How a concrete sequence's rand fields and settings reach SV: ``chunks`` go first
     through ``psslift_<cls>_args<k>`` calls (from the second on with the id the
     first returned), ``last`` with the handle, and that id if there are
     chunks, in the ``psslift_<cls>`` call; ``unpassed`` names the fields that
@@ -142,6 +143,8 @@ def import_args(s: SeqClass, decls: Mapping[str, object]) -> ImportArgs:
         else:
             flat += [(f"{n}_" if n in _TAKEN else n, t, e)
                      for n, t, e in parts]
+    flat += [(f"{f.name}_" if f.name in _TAKEN else f.name, f.pss_type,
+              ir.Ref(f.name)) for f in settings(s)]
     chunks: List[Tuple[Arg, ...]] = []
     while len(flat) > MAX_ARGS - (2 if chunks else 1):  # the handle, the id
         n = MAX_ARGS - (1 if chunks else 0)
@@ -149,6 +152,15 @@ def import_args(s: SeqClass, decls: Mapping[str, object]) -> ImportArgs:
         flat = flat[n:]
     return ImportArgs(chunks=tuple(chunks), last=tuple(flat),
                       unpassed=tuple(wide))
+
+
+def settings(s: SeqClass) -> List[Field]:
+    """The settings of *s* that are fields of its action: ``rand`` with a
+    ``default``, so that the SV value holds unless the user says otherwise.
+    An activity does not run the SV body that reads them, and has none."""
+    if s.body is BodyClass.COMPOSITIONAL:
+        return []
+    return [f for f in s.settings if f.default is not None]
 
 
 def scalar_outputs(s: SeqClass) -> List[Field]:
@@ -187,15 +199,23 @@ def lift_actions(seqs: Sequence[SeqClass], *,
         rand = [f for f in s.rand_fields
                 if f.pss_type is not None and not f.disabled]
         outs = scalar_outputs(s)
-        for f in rand + outs:
+        sets = settings(s)
+        if compound:
+            unpassed += [(s.cls, f.name, _COMPOUND) for f in s.settings
+                         if f.default is not None]
+        for f in rand + outs + sets:
             for d in f.pss_decls:
                 decls.setdefault(d.name, d)
-        have = set()
+        have, base_sets = set(), {}
         if base is not None:
             have = {f.name for f in base.rand_fields} | \
                    {f.name for f in base.outputs}
+            base_sets = {f.name: f.default for f in settings(base)}
+            have |= set(base_sets)
         fields = [ir.Field(f.name, f.pss_type, rand=True)
                   for f in rand if f.name not in have]
+        fields += [ir.Field(f.name, f.pss_type, rand=True)
+                   for f in sets if f.name not in have]
         fields += [ir.Field(f.name, f.pss_type)
                    for f in outs if f.name not in have]
         base_blocks = set() if base is None else \
@@ -250,6 +270,8 @@ def lift_actions(seqs: Sequence[SeqClass], *,
             fields=tuple(fields),
             constraints=blocks,
             execs=execs,
+            defaults=tuple((f.name, f.default) for f in sets
+                           if base_sets.get(f.name) != f.default),
             comment=None if concrete else
             f"from {short_name(s.cls)}: never started itself",
             activity=to_activity(

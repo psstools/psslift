@@ -13,6 +13,8 @@ For each class ``classes.user_classes`` classifies as a sequence:
 - ``outputs``: public non-rand user properties that ``body`` writes before it
   reads them (a straight-line scan in statement order; branches are not
   told apart).
+- ``settings``: public non-rand user properties that nothing in the class
+  writes (``_settings``), with their default values.
 - ``body``: ``abstract`` for a virtual class, and for one with no ``body`` of
   its own or from a base other than UVM's empty one; ``reactive`` when ``body``
   has a ``forever``, or calls ``get_response``/``peek`` in a loop that
@@ -30,6 +32,7 @@ from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 import pyslang.ast as ast
 from pyslang.ast import SymbolKind, VisitAction
 
+from psslift.lift import ir
 from psslift.loc import loc_of
 from psslift.model import BodyClass, ConstraintBlock, Field, RandField, SeqClass
 from psslift.model.constraints import lift_block, toggled_blocks
@@ -88,6 +91,7 @@ def _seq_class(fe: Any, ci: ClassInfo) -> SeqClass:
         compound=compound,
         body_refusal=refusal,
         activity=activity,
+        settings=_settings(fe, chain),
     )
 
 
@@ -338,3 +342,163 @@ def _outputs(fe: Any, chain: List[Any], body_sub: Optional[Any]) -> Tuple[Field,
                          pss_type=tl.type, pss_decls=tl.decls, notes=tl.notes,
                          refusal=tl.refusal))
     return tuple(out)
+
+
+#: The methods UVM and SV call when a sequence is made and runs. Not
+#: ``do_copy`` and the like: a field they write can still be a setting.
+_HOOKS = ("new", "pre_randomize", "post_randomize", "pre_start", "pre_body",
+          "pre_do", "mid_do", "post_do", "body", "post_body", "post_start")
+
+#: Array methods that leave the array as it is.
+_READ_METHODS = ("size", "num", "exists", "first", "last", "next", "prev",
+                 "sum", "product", "and", "or", "xor", "min", "max", "unique",
+                 "find", "find_index", "find_first", "find_first_index",
+                 "find_last", "find_last_index", "len", "name")
+
+
+def _own_writes(chain: List[Any]) -> Set[str]:
+    """The properties that the methods in ``_HOOKS``, and those they call,
+    write in any way (an element, ``++``, an output argument, ``push_back``)."""
+    out: Set[str] = set()
+    todo = [_find_sub(chain, n) for n in _HOOKS]
+    seen: Set[str] = set()
+
+    def write(lhs: Any) -> None:
+        while True:
+            if isinstance(lhs, ast.MemberAccessExpression):
+                v = lhs.value
+                if isinstance(v, ast.NamedValueExpression) \
+                        and str(v.symbol.name) in ("this", "super"):
+                    out.add(str(lhs.member.name))
+                    return
+                if v.type.isClass:                # a field of another object
+                    return
+                lhs = v
+            elif isinstance(lhs, (ast.ElementSelectExpression,
+                                  ast.RangeSelectExpression)):
+                lhs = lhs.value
+            elif isinstance(lhs, ast.ConcatenationExpression):
+                for x in lhs.operands:
+                    write(x)
+                return
+            elif isinstance(lhs, ast.ConversionExpression):
+                lhs = lhs.operand
+            else:
+                break
+        if isinstance(lhs, ast.NamedValueExpression) \
+                and lhs.symbol.kind == SymbolKind.ClassProperty:
+            out.add(str(lhs.symbol.name))
+
+    def visit(x: Any) -> Any:
+        if isinstance(x, ast.AssignmentExpression):    # output arguments too
+            write(x.left)
+        elif isinstance(x, ast.UnaryExpression) \
+                and str(x.op).rsplit(".", 1)[-1] in (
+                    "Preincrement", "Predecrement",
+                    "Postincrement", "Postdecrement"):
+            write(x.operand)
+        elif isinstance(x, ast.CallExpression):
+            args = list(x.arguments)
+            if x.isSystemCall:
+                name = str(x.subroutineName)
+                if args and not name.startswith("$") \
+                        and name not in _READ_METHODS:
+                    write(args[0])
+            else:
+                todo.append(x.subroutine)
+                todo.append(_find_sub(chain, str(x.subroutineName)))
+                for a, formal in zip(args, x.subroutine.arguments):
+                    if str(formal.direction).endswith("Ref"):
+                        write(a)
+        return VisitAction.Advance
+
+    own = {f"{c.lexicalPath}{sep}" for c in chain for sep in ("::", ".")}
+    while todo:
+        sub = todo.pop()
+        if sub is None or sub.body is None:
+            continue
+        key, name = str(sub.lexicalPath), str(sub.name)
+        if key[:len(key) - len(name)] in own and key not in seen:
+            seen.add(key)
+            sub.body.visit(visit)
+    return out
+
+
+def _settings(fe: Any, chain: List[Any]) -> Tuple[Field, ...]:
+    """The public fields that whoever starts the sequence is to set, as
+    ``Field``s with a ``default`` or a ``refusal``. A field the class writes
+    itself is its own state, and is left out."""
+    props: Dict[str, Tuple[Any, Any]] = {}
+    for cls in reversed(chain):
+        for m in _own(cls, SymbolKind.ClassProperty):
+            props.pop(str(m.name), None)
+            props[str(m.name)] = (m, cls)
+    mine = _own_writes(chain)
+    results = {f.name for i in range(1, len(chain))
+               for f in _outputs(fe, chain[i:], _find_sub(chain[i:], "body"))}
+    inherited = {f.name for f in _settings(fe, chain[1:])
+                 if f.default is not None} if len(chain) > 1 else set()
+    out: List[Field] = []
+    for name, (m, cls) in props.items():
+        if _rand_mode(m) is not None or name == "p_sequencer" \
+                or m.visibility != ast.Visibility.Public \
+                or ast.VariableFlags.Const in m.flags \
+                or m.type.canonicalType.kind == SymbolKind.EventType:
+            continue
+        loc = loc_of(fe.source_manager, m.location)
+        decls: Tuple[object, ...] = ()
+        t = default = None
+        notes: Tuple[Row, ...] = ()
+        if name in mine:
+            if name not in inherited:
+                continue
+            why = f"{cls.name if len(chain) < 2 else chain[0].name} sets it " \
+                "itself, so the value of the inherited action field is not used"
+        elif m.lifetime == ast.VariableLifetime.Static:
+            why = "it is static, one variable for all runs"
+        elif name in results:
+            why = "it is a result of the action it extends"
+        else:
+            t, decls, notes, default, why = _setting(cls, m, loc)
+        out.append(Field(
+            name=name, sv_type=str(m.type), declared_in=str(cls.lexicalPath),
+            loc=loc, pss_type=t, pss_decls=decls, notes=notes, default=default,
+            refusal=None if default is not None else Row(
+                "type", f"§6.4: `{name}` cannot be set from PSS: {why}", loc,
+                severity="warning")))
+    return tuple(out)
+
+
+def _setting(cls: Any, m: Any, loc: Any) -> Tuple[Any, ...]:
+    """(PSS type, declarations, notes, default, "") of *m*, or no default and
+    the reason."""
+    def no(why: str) -> Tuple[Any, ...]:
+        return None, (), (), None, why
+
+    kind = m.type.canonicalType
+    if kind.isClass:
+        return no(f"it is a handle ({m.type}), and nothing else sets it; "
+                  "set it in the sequence")
+    tl = _lift(cls, m, loc)
+    if not isinstance(tl.type, (ir.Bit, ir.Int, ir.EnumRef)):
+        return no(f"its type ({m.type}) is not an integer or an enum")
+    if (getattr(tl.type, "width", None) or 0) > 64:
+        return no("it is wider than the 64 bits sv-api passes")
+    if m.initializer is not None:
+        cv = m.initializer.eval(ast.EvalContext(ast.ASTContext(
+            m.parentScope, ast.LookupLocation.max)))
+        v = cv.value if cv is not None else None
+        if v is None:
+            return no("its default is not a constant")
+    else:
+        v = m.type.defaultValue.value
+    if v.hasUnknown:
+        return no("its default has x or z bits; give it an initial value")
+    n = int(v)
+    if not isinstance(tl.type, ir.EnumRef):
+        return tl.type, tl.decls, tl.notes, ir.Lit(n), ""
+    enum = next(d for d in tl.decls if d.name == tl.type.name)
+    item = next((i for i, x in enum.items if x == n), None)
+    if item is None:
+        return no(f"its default, {n}, is no item of {m.type}")
+    return tl.type, tl.decls, tl.notes, ir.EnumItem(enum.name, item), ""

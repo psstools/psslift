@@ -231,7 +231,7 @@ def _uvm(args: argparse.Namespace) -> int:
     _write(out, f"{comp}_lift_test_pkg.sv",
            sv_writer.wrap_test(comp, args.test_import, header))
     rep = report.build(read, lift, diags=fe.diags, cfg=cfg, root=root,
-                       tree=tree_rows)
+                       tree=tree_rows, handles=handles)
     report.write(rep, out)
 
     if args.engine == "py" and args.env:

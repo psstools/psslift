@@ -170,16 +170,10 @@ def bind(fe: Any, seqs: Sequence[SeqClass], t: Tree, *,
                             grew |= _add(started, c, p)
         if not grew:
             break
-    unset: List[Row] = []
     for s in seqs:
         if not out[s.cls].paths and handles[s.cls]:
-            (name, paths), *more = handles[s.cls]
+            name, paths = handles[s.cls][0]
             out[s.cls] = Binding(s.cls, paths, "handle", name)
-            unset += [Row(
-                "sequencer", f"{s.cls} is given its component handle `{name}`; "
-                f"nothing sets its handle `{n}`: set it in the sequence",
-                s.loc, severity="warning") for n, _p in more
-                if s.body is not BodyClass.ABSTRACT]
         if not out[s.cls].paths and "*" in sequencers:
             out[s.cls] = Binding(s.cls, (sequencers["*"],), "toml")
 
@@ -189,7 +183,7 @@ def bind(fe: Any, seqs: Sequence[SeqClass], t: Tree, *,
             s.loc, severity="warning",
             fix=f"sequencer.{json.dumps(s.cls)} = \"<sequencer path>\"")
         for s in seqs if not out[s.cls].paths)
-    return out, rows + tuple(unset)
+    return out, rows
 
 
 def _component_handles(ci: Optional[ClassInfo], insts: List[Tuple[str, str]],

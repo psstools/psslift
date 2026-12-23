@@ -99,7 +99,7 @@ package bus_agent_c_lift_glue_pkg;
       psslift_types_seq__args[status].t_struct_lo = t_struct_lo;
     endtask
 
-    virtual task psslift_types_seq(input bit [63:0] component_h, input bit [63:0] psslift_args, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1);
+    virtual task psslift_types_seq(input bit [63:0] component_h, input bit [63:0] psslift_args, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1, input bit [31:0] t_count);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::types_seq seq;
       uvm_sequence_base seq_base;  // a field named start hides seq.start
@@ -113,6 +113,7 @@ package bus_agent_c_lift_glue_pkg;
       seqr = pss_uvm_handle #(uvm_pkg::uvm_sequencer_base)::get(psslift_seqr(component_h, "", "types_seq"));
       if (seqr == null) return;  // the fatal is out; $finish may return
       seq = bench_a::types_seq::type_id::create({"psslift_", seqr.get_full_name(), "_types_seq"});
+      seq.t_count = t_count;
       // t_wide: not passed (wider than 64 bits); randomize picks it
       if (!seq.randomize() with {
             t_bit == local::psslift_sent.t_bit;

@@ -143,6 +143,8 @@ def _action(a: ir.Action) -> List[str]:
     abstract = "abstract " if a.abstract else ""
     ext = f" : {a.extends}" if a.extends else ""
     body = _fields(a.fields)
+    body += [f"constraint default {n} == {expr_text(v)};"
+             for n, v in a.defaults]
     for cb in _foreach_first(a.constraints):
         body += _constraint_block(cb)
     for e in a.execs:

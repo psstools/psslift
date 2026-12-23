@@ -45,9 +45,10 @@ from __future__ import annotations
 from typing import Collection, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.lift import ir
-from psslift.lift.actions import (_HIDDEN, _WIDE, ARGS_ID, HANDLE, SEQ_ID,
-                                  ActionsLift, Arg, getter_name, import_args,
-                                  import_name, scalar_outputs, short_name)
+from psslift.lift.actions import (_COMPOUND, _HIDDEN, _WIDE, ARGS_ID, HANDLE,
+                                  SEQ_ID, ActionsLift, Arg, getter_name, import_args,
+                                  import_name, scalar_outputs, settings,
+                                  short_name)
 from psslift.model import BodyClass, SeqClass
 
 #: The generic sequencer type when a sequence declares no ``p_sequencer``.
@@ -130,7 +131,8 @@ _ID = sv_type(ir.Chandle())
 _SENT = "psslift_sent"
 
 #: Why a field is not passed, in a comment of the glue.
-_UNPASSED = {_WIDE: "wider than 64 bits", _HIDDEN: "protected or local"}
+_UNPASSED = {_WIDE: "wider than 64 bits", _HIDDEN: "protected or local",
+             _COMPOUND: "the action is an activity"}
 
 #: The task variable with the component a virtual sequence's handle is set to.
 _OWNER = "psslift_comp"
@@ -203,6 +205,13 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
                 f"handle `{env}`\"}})",
                 "    return;",
                 "  end"]
+    names = {f.name for f in settings(s)}
+    for (_n, t, e), v in pinned:                  # set, not randomized
+        if _root(e) in names:
+            f = _ref(e)
+            out.append(f"  void'($cast(seq.{f}, int'({v})));"
+                       if isinstance(t, ir.EnumRef) else f"  seq.{f} = {v};")
+    pinned = [p for p in pinned if _root(p[0][2]) not in names]
     out += [f"  // {f}; randomize picks it"
             for f in unpassed]
     if pinned:

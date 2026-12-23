@@ -101,7 +101,6 @@ def test_rows_name_only_what_is_left_unset(lifted):
     rows = {r.reason for r in lifted[1]}
     assert not any("b::v_seq" in r or "b::sub_seq" in r for r in rows)
     assert lifted[0]["b::two_seq"].handle == "e"
-    assert any("b::two_seq" in r and "`board`" in r for r in rows)
     assert any("no sequencer found for b::hid_seq" in r for r in rows)
 
 

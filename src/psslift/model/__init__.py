@@ -31,7 +31,9 @@ class Field:
     """A non-rand class property; in ``SeqClass.outputs`` a candidate result.
 
     ``pss_type``, ``pss_decls``, ``notes`` and ``refusal`` are as in
-    ``RandField``.
+    ``RandField``. In ``SeqClass.settings`` it is an input: ``default`` is the
+    value it has when nobody sets it, or ``refusal`` says why PSS cannot set
+    it.
     """
     name: str
     sv_type: str
@@ -41,6 +43,7 @@ class Field:
     pss_decls: Tuple[object, ...] = ()
     notes: Tuple[Row, ...] = ()
     refusal: Optional[Row] = None
+    default: Optional[ir.Expr] = None
 
 
 @dataclass(frozen=True)
@@ -105,7 +108,8 @@ class SeqClass:
     that starts sequences but has a node outside the activities table,
     at that node. ``activity`` is a compound body (``body`` is
     ``COMPOSITIONAL``) as ``ir`` activity nodes with ``Start`` in place
-    of ``ir.Traverse``.
+    of ``ir.Traverse``. ``settings`` are the public non-rand fields that the
+    class only reads: whoever starts the sequence sets them.
     """
     cls: str
     base: Optional[str]
@@ -120,6 +124,7 @@ class SeqClass:
     compound: bool = False
     body_refusal: Optional[Row] = None
     activity: Tuple[object, ...] = ()
+    settings: Tuple[Field, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -22,12 +22,12 @@ import json
 import os
 from collections import Counter
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from psslift.__version__ import version
 from psslift.config import Config
 from psslift.lift import ir
-from psslift.lift.actions import ActionsLift
+from psslift.lift.actions import _COMPOUND, ActionsLift
 from psslift.loc import Loc
 from psslift.model import BodyClass, SeqClass
 from psslift.report import CATEGORIES, Row
@@ -138,10 +138,13 @@ def _residuals(items: Iterable[object]) -> List[ir.Residual]:
 
 def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
           diags: Sequence[Row] = (), cfg: Optional[Config] = None,
-          root: Optional[str] = None, tree: Sequence[Row] = ()) -> Report:
+          root: Optional[str] = None, tree: Sequence[Row] = (),
+          handles: Optional[Mapping[str, str]] = None) -> Report:
     """The report for lifting *seqs* (as read, before ``config.apply``)
     into *lift* under *cfg*; *diags* are the frontend's rows, *tree* those
-    of the component tree, sequencer binding and placement."""
+    of the component tree, sequencer binding and placement. *handles* maps
+    a virtual sequence to the member that the glue sets to its component."""
+    handles = handles or {}
     cfg = cfg or Config()
     actions = dict(lift.classes)
     by_name = {s.cls: s for s in seqs}
@@ -203,6 +206,12 @@ def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
                 add(f.refusal, s.cls)
                 for n in f.notes:
                     add(n, s.cls)
+        if body is not BodyClass.ABSTRACT and status == "lifted":
+            for f in s.settings:
+                if handles.get(s.cls) != f.name:
+                    add(f.refusal, s.cls)
+                for n in f.notes:
+                    add(n, s.cls)
         base = by_name.get(s.base) if s.base else None
         for f in s.rand_fields:
             if f.disabled and f.pss_type is not None and base is not None \
@@ -214,11 +223,13 @@ def build(seqs: Sequence[SeqClass], lift: ActionsLift, *,
                         f"{actions[s.cls]} inherits `{f.name}` as rand from "
                         f"{actions[base.cls]}: the PSS value is not passed and "
                         "SV keeps its own", f.loc, severity="warning"), s.cls)
-    fields = {(s.cls, f.name): f for s in seqs for f in s.rand_fields}
+    fields = {(s.cls, f.name): f for s in seqs
+              for f in s.rand_fields + s.settings}
     for cls, name, why in lift.unpassed:
         wide = fields.get((cls, name))
-        add(Row("type", f"{why}: `{name}` is not passed; SV randomize "
-                "chooses it", wide.loc if wide else None, severity="warning"),
+        then = "it cannot be set from PSS" if why == _COMPOUND else \
+            "SV randomize chooses it"
+        add(Row("type", f"{why}: `{name}` is not passed; {then}", wide.loc if wide else None, severity="warning"),
             cls)
 
     seen = set()
