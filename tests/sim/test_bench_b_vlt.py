@@ -2,7 +2,9 @@
 §3 there, under Verilator. ``test_native``: the bench runs its own sequences
 without psslift, and its scoreboard passes them. ``test_env_handle_sequence``:
 a virtual sequence that reaches the bench through its ``env`` handle runs from
-PSS. ``test_settings``: a sequence's plain fields are set from PSS. Logs stay under ``tmp_path``."""
+PSS. ``test_settings``: a sequence's plain fields are set from PSS.
+``test_parallel_transfers``: PSS chooses how many transfers run at once. Logs
+stay under ``tmp_path``."""
 import os
 import re
 import shutil
@@ -123,3 +125,35 @@ def test_settings(tmp_path):
     got = items("default_a")
     assert [ch for ch, _ in got] == ["0"] * 2
     assert all(int(delay) <= 4 + 3 for _, delay in got)
+
+
+PARALLEL = """
+extend component dma_env_c {
+    action par_poll_a : dma_par_vseq_a { constraint default force_poll == 1; }
+    action par_three_a : par_poll_a { constraint n == 3; }
+    action par_two_ch_a : par_poll_a { constraint default num_ch == 2; }
+}
+"""
+
+
+# dma_par_vseq runs n transfers at once: PSS chooses n within a limit that is
+# a setting, and SV the array of channels, whose constraints PSS does not see.
+# No test here starts the bench's interrupt sequence, hence force_poll.
+def test_parallel_transfers(tmp_path):
+    env = _lift(tmp_path, "dma_env_c::dma_par_vseq_a")
+    with open(tmp_path / "dma_env_c_lift.pss", "a") as f:
+        f.write(PARALLEL)
+
+    def run(export):
+        log = _run(tmp_path, env, export=f"dma_env_c::{export}", count=COUNT)
+        assert "UVM_ERROR :    0" in log and "UVM_FATAL :    0" in log
+        done, peak = map(int, re.search(
+            r"(\d+) transfers checked, at most (\d+) at once", log).groups())
+        return done, peak, set(re.findall(r"\[DMA_XFER\] ch=(\d+)", log))
+
+    done, peak, chs = run("par_three_a")
+    assert done == 3 * COUNT and peak <= 3 and chs == set("0123")
+    done, peak, _ = run("par_poll_a")
+    assert COUNT < done < 4 * COUNT and 2 <= peak <= 4
+    done, peak, chs = run("par_two_ch_a")
+    assert COUNT < done < 2 * COUNT and peak <= 2 and chs == set("01")

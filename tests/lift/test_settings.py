@@ -1,9 +1,11 @@
 """Settings: public non-rand fields that a sequence only reads
 (docs/plan/pss-uvm-pkg-plan.md §5.3 item 1). They become action inputs that
 keep the SV default; what PSS cannot set gets a report row."""
+import re
+
 import pytest
 
-from psslift import frontend
+from psslift import config, frontend
 from psslift.config import Config
 from psslift.frontend import load
 from psslift.lift import actions, ir, pss_writer, report, sv_writer
@@ -132,3 +134,138 @@ def test_every_field_left_out_has_a_row(seqs):
     rows = report.build(all_, lift, cfg=Config(),
                         handles={c: "c" for c in (s.cls for s in all_)}).rows
     assert not any("`c` cannot" in e.row.reason for e in rows)
+
+
+# --- Constraints that read settings, and fields PSS cannot see the limits of
+
+UNSEEN = """\
+`include "uvm_macros.svh"
+package p; import uvm_pkg::*;
+  class base extends uvm_sequence #(uvm_sequence_item);
+    `uvm_object_utils(base)
+    int unsigned top = 4;  cfg_t c;
+    rand int unsigned n, m, both, free_;
+    constraint c_n { n inside {[1:top]}; }
+    constraint c_m { m < c.lim; }
+    constraint c_both { both < c.lim; both > 2; }
+    function new(string name = ""); super.new(name); endfunction
+    task body(); #1; endtask
+  endclass
+  class der extends base;            // gives PSS a limit of `m`
+    `uvm_object_utils(der)
+    constraint c_m2 { m < 9; }
+    function new(string name = ""); super.new(name); endfunction
+  endclass
+  class vseq extends uvm_sequence;   // only starts another
+    `uvm_object_utils(vseq)
+    `uvm_declare_p_sequencer(vsqr_t)
+    int unsigned most = 3, other = 1;  cfg_t c;
+    rand int unsigned k, j;
+    constraint c_k { k <= most; }
+    constraint c_j { j < c.lim; }
+    base b;
+    function new(string name = ""); super.new(name); endfunction
+    task body();
+      repeat (k) `uvm_do_on(b, p_sequencer.s)
+    endtask
+  endclass
+endpackage
+module top; endmodule
+""".replace("  class base", """\
+  class cfg_t extends uvm_object; int unsigned lim = 5; endclass
+  class vsqr_t extends uvm_sequencer;
+    `uvm_component_utils(vsqr_t)
+    uvm_sequencer #(uvm_sequence_item) s;
+    function new(string name, uvm_component parent);
+      super.new(name, parent);
+    endfunction
+  endclass
+  class base""", 1)
+
+
+@pytest.fixture(scope="module")
+def unseen(tmp_path_factory):
+    src = tmp_path_factory.mktemp("unseen") / "u.sv"
+    src.write_text(UNSEEN)
+    fe = load([str(src)])
+    assert fe.ok, [str(r) for r in fe.diags]
+    return sequences(fe)
+
+
+def _lifted(seqs, toml=""):
+    """What *toml* makes of *seqs*: the PSS of each action, the glue, the
+    lift and the report."""
+    cfg = config.parse(toml)
+    seqs = config.apply(cfg, seqs)
+    lift = actions.lift_actions(list(seqs))
+    text = pss_writer.write(actions.pss_file(lift, "top_c"))
+    acts = {m[1]: m[0] for m in re.finditer(
+        r"action (\w+)_a\b.*?(?=\n    (?:abstract )?action|\Z)", text, re.S)}
+    return (acts, sv_writer.glue(list(seqs), lift, "top_c"), lift,
+            report.build(list(seqs), lift, cfg=cfg))
+
+
+def _unseen_rows(rep):
+    return {(e.cls, e.row.fix) for e in rep.rows
+            if actions._UNSEEN in e.row.reason}
+
+
+def test_constraint_reading_a_setting_lifts(unseen):
+    acts, glue, _, _ = _lifted(unseen)
+    assert "n in [1..top];" in acts["base"]
+    assert "constraint default top == 4;" in acts["base"]
+    # SV checks the same limit, so it must have the setting by then.
+    task = glue[glue.index("task psslift_base("):]
+    assert task.index("seq.top = top;") < task.index("seq.randomize()")
+
+
+def test_field_with_only_residual_constraints_is_left_to_sv(unseen):
+    acts, glue, lift, rep = _lifted(unseen)
+    assert "rand bit[32] m;" not in acts["base"]
+    # One constraint that PSS sees, or none in SV either: PSS chooses.
+    assert "rand bit[32] both;" in acts["base"]
+    assert "rand bit[32] free_;" in acts["base"]
+    assert ("p::base", "m", actions._UNSEEN) in lift.unpassed
+    assert "m: not passed (PSS sees none of its constraints)" in glue
+    task = glue[glue.index("task psslift_base("):]
+    assert "local::m;" not in task[:task.index("endtask")]
+    assert _unseen_rows(rep) == {("p::base", 'pass."p::base" = ["m"]'),
+                                 ("p::vseq", 'pass."p::vseq" = ["j"]')}
+
+
+def test_pass_gives_the_field_back_to_pss(unseen):
+    acts, glue, lift, rep = _lifted(unseen, '[pass]\n"p::base" = ["m"]\n')
+    assert "rand bit[32] m;" in acts["base"]
+    assert "m: not passed" not in glue
+    assert _unseen_rows(rep) == {("p::vseq", 'pass."p::vseq" = ["j"]')}
+    assert "rand bit[32] m;" not in acts["der"]     # inherited
+
+
+def test_suggested_pass_table_answers_the_rows(unseen):
+    text = report.suggested(_lifted(unseen)[3])
+    assert config.parse(text).passed == {"p::base": ("m",), "p::vseq": ("j",)}
+    table = text[text.index("[pass]"):]
+    assert _unseen_rows(_lifted(unseen, table)[3]) == set()
+
+
+def test_residual_block_can_take_a_field_from_pss(unseen):
+    acts, _, _, rep = _lifted(unseen, '[residual]\n"p::base" = ["c_both"]\n')
+    assert "rand bit[32] both;" not in acts["base"]
+    assert ("p::base", 'pass."p::base" = ["both"]') in _unseen_rows(rep)
+
+
+def test_derived_class_that_limits_the_field_declares_it(unseen):
+    acts, glue, lift, _ = _lifted(unseen)
+    assert "rand bit[32] m;" in acts["der"] and "m < 9;" in acts["der"]
+    assert "rand bit[32] n;" not in acts["der"]
+    assert not [u for u in lift.unpassed if u[0] == "p::der"]
+
+
+def test_activity_keeps_its_fields(unseen):
+    acts, _, lift, rep = _lifted(unseen, "activities = true\n")
+    v = acts["vseq"]
+    assert "repeat" in v                       # it is an activity
+    assert "rand bit[32] j;" in v and "k <= most;" in v
+    assert "constraint default most == 3;" in v and "other" not in v
+    assert ("p::vseq", "other", actions._COMPOUND) in lift.unpassed
+    assert ("p::vseq", 'pass."p::vseq" = ["j"]') not in _unseen_rows(rep)

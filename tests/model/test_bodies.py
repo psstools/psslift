@@ -199,3 +199,66 @@ def test_unliftable_activity_stays_leaf(small, name, why, line):
     row = s.body_refusal
     assert row.category == "body" and why in row.reason, row.reason
     assert row.loc.line == line
+
+
+# --- bodies that only another thread can end
+
+def _loops(bodies):
+    """A package with one sequence per entry of *bodies*, named after it."""
+    return """\
+`include "uvm_macros.svh"
+package p; import uvm_pkg::*;
+""" + "".join(f"""\
+  class {name} extends uvm_sequence;
+    `uvm_object_utils({name})
+    bit stop_req, go, mine;  uvm_object h;
+    function new(string name = ""); super.new(name); endfunction
+    function bit idle(); return $urandom; endfunction
+    task stop(); mine = 1; endtask
+    task body();
+      {body}
+    endtask
+  endclass
+""" for name, body in bodies.items()) + "endpackage\nmodule top; endmodule\n"
+
+
+ENDLESS = {
+    "loop": ("while (!stop_req) #1;", "loops while `!stop_req`"),
+    "do_loop": ("do #1; while (!stop_req);", "loops while `!stop_req`"),
+    "wait_": ("wait (go);", "waits for `go`"),
+    # The way out waits for the same kind of field.
+    "same": ("while (!stop_req) begin #1; if (stop_req) break; end",
+             "loops while `!stop_req`"),
+    "nested": ("repeat (2) begin #1; wait (go && !stop_req); end",
+               "never changes `go` or `stop_req`"),
+}
+ENDS = {
+    "brk": "while (!stop_req) begin #1; if (idle()) break; end",
+    "ret": "while (!stop_req) begin #1; if (h == null || idle()) return; end",
+    "call": "while (!stop_req && idle()) #1;",
+    "local_": "int i; while (!stop_req && i < 3) begin #1; i++; end",
+    "written": "fork stop(); join_none while (!mine) #1;",
+    "plain": "repeat (3) #1;",
+}
+
+
+@pytest.fixture(scope="module")
+def loops(tmp_path_factory):
+    src = tmp_path_factory.mktemp("loops") / "loops.sv"
+    src.write_text(_loops({**{k: v for k, (v, _) in ENDLESS.items()}, **ENDS}))
+    fe = load([str(src)])
+    assert fe.ok, [str(r) for r in fe.diags]
+    return {s.cls.rsplit("::", 1)[-1]: s for s in sequences(fe)}
+
+
+@pytest.mark.parametrize("name", ENDLESS)
+def test_endless_body_is_reported(loops, name):
+    row = loops[name].endless
+    assert row is not None and ENDLESS[name][1] in row.reason
+    assert (row.category, row.severity) == ("body", "warning")
+    assert row.loc is not None
+
+
+@pytest.mark.parametrize("name", ENDS)
+def test_body_that_can_end_is_not(loops, name):
+    assert loops[name].endless is None

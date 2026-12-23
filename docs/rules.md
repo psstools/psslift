@@ -107,7 +107,7 @@ residual item narrows what PSS can reason about, never what is legal.
 
 | SV | PSS | Residual when |
 |---|---|---|
-| relational, equality, logical, `?:`, arithmetic, bitwise, shifts, bit and part selects, array elements, struct members, enum items | the same expression | an operand is a function call, a non-rand member, a field that did not lift or has `rand_mode(0)`, a hierarchical reference, `$`, a string; or the operator has no PSS form (`**`, `~^`, `>>>`, reductions, `->`/`<->` inside an expression) |
+| relational, equality, logical, `?:`, arithmetic, bitwise, shifts, bit and part selects, array elements, struct members, enum items | the same expression | an operand is a function call, a non-rand member that is not a [setting](#actions), a field that did not lift or has `rand_mode(0)`, a hierarchical reference, `$`, a string; or the operator has no PSS form (`**`, `~^`, `>>>`, reductions, `->`/`<->` inside an expression) |
 | an integral where PSS needs `bool` (`!x`, `x && y`, `x ? a : b`, a bare `x;`) | `x != 0` (`!x` as `x == 0`) | |
 | operands of different width or sign | explicit cast to the common type | literals take no cast |
 | `x inside {...}` | `x in [...]` | |
@@ -251,6 +251,18 @@ Residual items, one per reason:
   `rand_mode(0)` turns off, is not in the action; the constraints that use
   it are already residual. A field the derived class turns off but a lifted
   base declares stays in the base action.
+- **Fields left to SV.** When a rand field has constraints and all of them are
+  residual, PSS would choose any value of its type and SV would refuse most of
+  them. So the field is not in the action, SV `randomize()` chooses it, and the
+  report has a `type` warning. If PSS should choose it all the same, list it
+  under `[pass]` in [`psslift.toml`](report.md#psslifttoml) and give it limits
+  in your PSS. A derived class that adds a constraint that lifts gets the field
+  in its action.
+- **Bodies that do not end.** A body that loops or waits on a field which the
+  sequence itself never writes (`while (!stop_req)`, `wait (go)`) ends only when
+  another thread sets that field, and so does the action. It lifts, with a
+  `body` warning. Start such a sequence in the test and list it under `skip`, or
+  run it from PSS only beside something that stops it.
 - **UVM schedules the sequencer.** An action does not lock its sequencer, so
   PSS may run two actions on one sequencer in parallel. Their items are then
   ordered as for any two sequences: by the sequencer's arbitration, sequence
@@ -352,7 +364,8 @@ action run_five_a {
 `with { n_req == 5; }` alone contradicts the default and does not solve; add
 `constraint default disable s.n_req;` in the action around it first. Write
 the value of an enum setting with its type, `gap_e::GAP_NONE`. The glue
-assigns settings before `randomize()`. A field with no initial value has the
+assigns settings before `randomize()`, and constraints may read them:
+`n inside {[1:num_ch]}` lifts to `n in [1..num_ch]`. A field with no initial value has the
 default 0. A field that the sequence writes itself (in `new`, `body`, the
 other UVM hooks or what they call) is its own state, not a setting. A public
 field that is a handle, an array, a string, `static`, wider than 64 bits, or

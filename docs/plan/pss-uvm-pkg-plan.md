@@ -306,14 +306,15 @@ compiled. 13 error and 78 warning rows:
    its full range and pinned: `n` of `wb_dma_parallel_vseq` is any 32-bit value,
    but SV needs `n <= num_ch`, so `randomize` almost always fails. Such a field
    needs a PSS bound or must be left to SV. The same holds for `long_min` in
-   `wb_dma_long_ch2_vseq`. (Q3)
+   `wb_dma_long_ch2_vseq`. (Fixed in Q3: SV chooses such a field, unless `[pass]`
+   in `psslift.toml` lists it; a constraint that reads a setting lifts)
 4. Protected members are taken as outputs (`m_words`, `m_chunks`, `m_reading` of
    `wb_dma_ll_xfer_seq`); the getter reads them from outside the class, which is
    illegal. Skip `protected`/`local` members. (Fixed in Q1)
 5. `seq.start(seqr)` is illegal where the class has a field named `start`
    (`wb_dma_ch_cfg_seq`). Start through a `uvm_sequence_base` handle. (Fixed in Q1)
 6. `wb_dma_isr_vseq` loops until another thread sets `stop_req`, but is lifted as
-   an ordinary leaf: run alone, the action never ends. Report it. (Q3)
+   an ordinary leaf: run alone, the action never ends. Report it. (Fixed in Q3)
 7. `wb_dma_vseq_base` has no `body`, yet becomes an action. (Q3)
 8. `flow.yaml` does not pass on `+1364-2001ext+v` (`Inputs.keywords`), so the RTL
    would not build from it. Not run. (Q6)
