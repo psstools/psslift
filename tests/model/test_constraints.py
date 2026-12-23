@@ -159,3 +159,78 @@ def test_lifted_constraints_parse(seq):
     except pssparser.ParseException as e:
         pytest.fail(f"{e}\n{text}")
     assert [f"{m['line']}:{m['col']}: {m['message']}" for m in parser.markers] == []
+
+
+SMALL = """\
+`include "uvm_macros.svh"
+package p; import uvm_pkg::*;
+  class o extends uvm_object;
+    static const int unsigned TOP = 'h1000;
+  endclass
+  class s extends uvm_sequence;
+    `uvm_object_utils(s)
+    typedef enum {A, B} e_t;
+    static const int unsigned LOW = 'h20;
+    const int K = -5;  const e_t E = B;  const int LATE;  static int n = 3;
+    const int R = $urandom;
+    rand bit [31:0] a;  rand bit [3:0] x;  rand bit signed [3:0] sx;
+    rand bit [15:0] y;  rand e_t k;  rand int i;  rand bit [99:0] w;
+    constraint c { %s; }
+    function new(string name = ""); super.new(name); LATE = 4; endfunction
+    task body(); #1; endtask
+  endclass
+endpackage
+"""
+
+
+def _small(tmp_path, items):
+    f = tmp_path / "s.sv"
+    f.write_text(SMALL % "; ".join(items))
+    fe = load([str(f)])
+    assert fe.ok, [str(r) for r in fe.diags]
+    (s,) = sequences(fe)
+    (b,) = s.constraints
+    return [_text(c) for c in b.items]
+
+
+def _check(tmp_path, want):
+    for (sv, w), g in zip(want.items(), _small(tmp_path, want)):
+        if w.startswith("R: "):
+            assert g.startswith("R: §6.3: ") and w[3:] in g, (sv, g)
+        else:
+            assert g == w, sv
+
+
+def test_concatenation(tmp_path):
+    """The parts are cast to the whole width before the shift, so no bit is
+    lost; a signed part or an operator first takes its own width."""
+    _check(tmp_path, {
+        "y[5:0] == {x, 2'b00}": "y[5:0] == (bit[6])x << 2;",
+        "y == (x ? {x, 2'b0} : 16'd4)": "y == (x != 0 ? (bit[6])x << 2 : 16'd4);",
+        "y[7:0] == {x[3:2], 2'b10, y[3:0]}":
+            "y[7:0] == ((bit[8])x[3:2] << 6 | (bit[8])y[3:0] | 8'h20);",
+        "y[8:0] == {x, sx, 1'b1}":
+            "y[8:0] == ((bit[9])x << 5 | (bit[9])(bit[4])sx << 1 | 9'h1);",
+        "y[5:0] == {x + x, 2'b0}": "y[5:0] == (bit[6])(bit[4])(x + x) << 2;",
+        "y[7:0] == {4'd1, 4'd2}": "y[7:0] == 8'h12;",
+        "y[11:0] == {8'sh80, x}": "y[11:0] == ((bit[12])x | 12'h800);",
+        "y == {k == A, x}": "R: a condition used as a number",
+        "y == {2{x}}": "R: Replication expression",
+        "w == {w[95:0], x}": "R: concatenation wider than 64 bits",
+    })
+
+
+def test_const_member(tmp_path):
+    """A const with a constant initializer is its value; one that the run
+    sets is not."""
+    _check(tmp_path, {
+        "a >= LOW": "a >= 32;",
+        "a < o::TOP": "a < 4096;",
+        "x < LOW": "x < 32;",
+        "i > K": "i > -5;",
+        "k == E": "k == e_t::B;",
+        "i < LATE": "R: const member `LATE`",
+        "i < R": "R: const member `R`",
+        "i < n": "R: reads non-rand member `n`",
+        "y[7:0] == LOW[7:0]": "R: select of a constant",
+    })

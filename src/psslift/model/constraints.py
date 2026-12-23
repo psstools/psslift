@@ -12,13 +12,16 @@ Rows of the §6.3 table, as slang binds them:
   arithmetic, bitwise, shifts, bit and part selects, array elements, struct
   members, enum items, ``inside`` (-> ``in``) and ``dist`` lift. Residual
   when an operand is a function call, a non-rand class member that is not
-  a setting (``Field`` with a ``default``: an input of the action), a field
+  a setting (``Field`` with a ``default``: an input of the action) or a
+  ``const`` with a constant initializer (its value), a field
   whose type did not lift or that has ``rand_mode(0)``, a hierarchical
   reference, ``$``, a string, or an operator PSS lacks (``**``, ``~^``,
   ``>>>``, reductions, ``->`` and ``<->`` inside an expression). SV itself
   rejects ``===``/``!==`` in constraints.
 - PSS ``!``, ``&&``, ``||``, ``?:`` and a constraint itself need ``bool``;
   an SV integral in that place lifts as ``x != 0`` (``!x`` as ``x == 0``).
+- ``{a, b}`` lifts as its parts, cast to the width of the whole, shifted into
+  place and joined with ``|``; its constant parts make one literal.
 - ``a -> b``, ``if``/``else``, ``foreach`` (one dimension of a fixed array)
   lift when every item inside does; else the whole item is residual.
 - ``unique {...}`` lifts unless an item is a part select.
@@ -58,6 +61,10 @@ _BINARY = {
 }
 _COMPARE = {"==", "!=", ">=", ">", "<=", "<"}
 _LOGICAL = {"&&", "||"}
+#: Expressions whose PSS value fits the width of their SV type.
+_SIMPLE = (ast.NamedValueExpression, ast.MemberAccessExpression,
+           ast.ElementSelectExpression, ast.RangeSelectExpression,
+           ast.ConversionExpression, ast.ConcatenationExpression)
 _UNARY = {"Plus": "+", "Minus": "-", "BitwiseNot": "~", "LogicalNot": "!"}
 
 
@@ -311,11 +318,11 @@ class _Ctx:
         if isinstance(e, ast.NamedValueExpression):
             return self.named(e)
         if isinstance(e, ast.ElementSelectExpression):
-            return ir.Index(self.expr(e.value), self.expr(e.selector))
+            return ir.Index(self.selected(e.value), self.expr(e.selector))
         if isinstance(e, ast.RangeSelectExpression):
             if e.selectionKind.name != "Simple":
                 raise _Residual("§6.3: indexed part select (+: / -:)")
-            return ir.Slice(self.expr(e.value), self.expr(e.left),
+            return ir.Slice(self.selected(e.value), self.expr(e.left),
                             self.expr(e.right))
         if isinstance(e, ast.MemberAccessExpression):
             return ir.Member(self.expr(e.value), str(e.member.name))
@@ -329,6 +336,8 @@ class _Ctx:
                 raise _Residual("§6.3: ?: with a pattern condition")
             return ir.Cond(self.cond(conds[0].expr), self.number(e.left),
                            self.number(e.right))
+        if isinstance(e, ast.ConcatenationExpression):
+            return self.concat(e)
         if isinstance(e, ast.InsideExpression):
             return ir.In(self.expr(e.left),
                          tuple(self.member(r) for r in e.rangeList))
@@ -340,11 +349,50 @@ class _Ctx:
             raise _Residual("§6.3: string operand")
         raise _Residual(f"§6.3: {e.kind.name} expression has no PSS form")
 
+    def selected(self, e: Any) -> ir.Expr:
+        """*e*, of which a bit, a part or an element is selected."""
+        x = self.expr(e)
+        if isinstance(x, ir.Lit):
+            raise _Residual("§6.3: select of a constant has no PSS form")
+        return x
+
     def number(self, e: Any) -> ir.Expr:
         """*e* where PSS wants a number: a comparison there is residual."""
         if _is_bool(e):
             raise _Residual("§6.3: a condition used as a number")
         return self.expr(e)
+
+    def concat(self, e: Any) -> ir.Expr:
+        """``{a, b}`` as ``(bit[W])a << <width of b> | (bit[W])b``."""
+        if not e.type.isIntegral:
+            raise _Residual("§6.3: concatenation that is not a packed value")
+        width = shift = int(e.type.bitWidth)
+        if width > 64:
+            raise _Residual("§6.3: concatenation wider than 64 bits")
+        whole = ir.Bit(width)
+        const, out = 0, None
+        for p in e.operands:
+            own = int(p.type.bitWidth)
+            shift -= own
+            if not isinstance(lift_type(p.type).type,
+                              (ir.Bit, ir.Int, ir.EnumRef)):
+                raise _Residual(f"§6.3: `{_text(p.syntax)}` in a "
+                                "concatenation is not an integer or an enum")
+            x = self.number(p)
+            if isinstance(x, ir.Lit):
+                const |= (x.value & ((1 << own) - 1)) << shift
+                continue
+            # No sign extension, and no carry out of the part's own width.
+            if own < width and (p.type.isSigned
+                                or not isinstance(_strip(p), _SIMPLE)):
+                x = ir.Cast(ir.Bit(own), x)
+            x = ir.Cast(whole, x)
+            if shift:
+                x = ir.Binary("<<", x, ir.Lit(shift))
+            out = x if out is None else ir.Binary("|", out, x)
+        if out is None:
+            return ir.Lit(const, width, "h")
+        return ir.Binary("|", out, ir.Lit(const, width, "h")) if const else out
 
     def literal(self, e: Any) -> ir.Lit:
         v = int(e.value)
@@ -374,6 +422,8 @@ class _Ctx:
                                 "integer") from None
         if sym.kind == SymbolKind.ClassProperty:
             f = self.fields.get(name)
+            if f is None and ast.VariableFlags.Const in sym.flags:
+                return self.constant(sym)
             if f is None:
                 raise _Residual(f"§6.3: reads non-rand member `{name}`")
             if f.refusal is not None:
@@ -384,6 +434,26 @@ class _Ctx:
                 raise _Residual("§6.3: string operand")
             return ir.Ref(name)
         raise _Residual(f"§6.3: `{name}` is not a rand field of the class")
+
+    def constant(self, sym: Any) -> ir.Expr:
+        """The value of the ``const`` class member *sym*."""
+        cv = None
+        if sym.initializer is not None:
+            cv = sym.initializer.eval(ast.EvalContext(ast.ASTContext(
+                sym.parentScope, ast.LookupLocation.max)))
+        t = sym.type.canonicalType
+        v = getattr(cv, "value", None)
+        if v is None or not t.isIntegral or v.hasUnknown:
+            raise _Residual(f"§6.3: the value of const member `{sym.name}` is "
+                            "not a constant integer before the run")
+        if not t.isEnum:
+            return ir.Lit(int(v))
+        item = next((str(i.name) for i in t if int(i.value.value) == int(v)),
+                    None)
+        if item is None or not str(t.name):
+            raise _Residual(f"§6.3: const member `{sym.name}` is no item of a "
+                            "named enum")
+        return ir.EnumItem(str(t.name), item)
 
     def unary(self, e: Any) -> ir.Expr:
         op = _UNARY.get(e.op.name)
@@ -423,12 +493,14 @@ class _Ctx:
 
 
 def _is_lit(e: Any) -> bool:
-    """A literal, possibly negated, or a parameter: PSS sizes these from
+    """A literal, possibly negated, a parameter or a const member: PSS sizes these from
     context, so they take no cast."""
     if isinstance(e, ast.UnaryExpression) and e.op.name in ("Minus", "Plus"):
         e = _strip(e.operand)
     if isinstance(e, ast.NamedValueExpression):
-        return e.symbol.kind == SymbolKind.Parameter
+        return e.symbol.kind == SymbolKind.Parameter or (
+            e.symbol.kind == SymbolKind.ClassProperty
+            and ast.VariableFlags.Const in e.symbol.flags)
     return isinstance(e, ast.IntegerLiteral)
 
 

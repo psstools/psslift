@@ -107,9 +107,11 @@ residual item narrows what PSS can reason about, never what is legal.
 
 | SV | PSS | Residual when |
 |---|---|---|
-| relational, equality, logical, `?:`, arithmetic, bitwise, shifts, bit and part selects, array elements, struct members, enum items | the same expression | an operand is a function call, a non-rand member that is not a [setting](#actions), a field that did not lift or has `rand_mode(0)`, a hierarchical reference, `$`, a string; or the operator has no PSS form (`**`, `~^`, `>>>`, reductions, `->`/`<->` inside an expression) |
+| relational, equality, logical, `?:`, arithmetic, bitwise, shifts, bit and part selects, array elements, struct members, enum items | the same expression | an operand is a function call, a non-rand member that is neither a [setting](#actions) nor a constant, a field that did not lift or has `rand_mode(0)`, a hierarchical reference, `$`, a string; or the operator has no PSS form (`**`, `~^`, `>>>`, reductions, `->`/`<->` inside an expression) |
 | an integral where PSS needs `bool` (`!x`, `x && y`, `x ? a : b`, a bare `x;`) | `x != 0` (`!x` as `x == 0`) | |
 | operands of different width or sign | explicit cast to the common type | literals take no cast |
+| `{a, b}` | the parts, cast to the full width, shifted and joined with `\|`: `{len, 2'b00}` with an 8-bit `len` is `(bit[10])len << 2` | wider than 64 bits; a replication `{2{a}}` |
+| a `const` class member | its value | the constructor sets it, or its initial value is not a constant |
 | `x inside {...}` | `x in [...]` | |
 | `x dist {...}` | `dist x in [...]` | |
 | `a -> b`, `if`/`else`, `foreach` over a fixed array | the same | any item inside is residual: then the whole item is |
