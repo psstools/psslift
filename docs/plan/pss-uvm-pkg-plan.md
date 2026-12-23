@@ -70,7 +70,7 @@ These win over anything below that says otherwise.
 | Step | Deliverable | Status |
 |---|---|---|
 | Q0 | Baseline test results; static lift of bench-up; gap table (§5) | done |
-| Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | code and docs done; the simulations on the new glue decide |
+| Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | done |
 | Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | todo |
 | Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | todo |
 | Q3 | Fixture bench B; bench-up sequence idioms | todo |
@@ -319,7 +319,7 @@ pssc 0.8.0, Verilator, 2026-12-23.
 
 | | `py` (pyvm) | `c` |
 |---|---|---|
-| Lifted Bench A | all of `test_bench_a_vlt.py` (§5.2) | write_seq_a (20 items, no errors); the read_seq_a cases and vseq_mix pass. The write_seq_a spread and the deleted_constraint, steered and root_override tests were not run |
+| Lifted Bench A | all of `test_bench_a_vlt.py` (§5.2) | all of `test_bench_a_vlt.py` |
 | pss-uvm-pkg's own tests, 98 | 83 pass, 15 fail | 97 pass, 1 fails |
 
 The failure on `c` is `test_guide_shows_the_real_failure`, caused by running a
