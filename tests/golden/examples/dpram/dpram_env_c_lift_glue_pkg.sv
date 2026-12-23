@@ -16,6 +16,7 @@ package dpram_env_c_lift_glue_pkg;
     virtual task psslift_burst_write_seq(input string inst, input bit [9:0] base, input bit [31:0] len, input bit [31:0] bdata_0, input bit [31:0] bdata_1, input bit [31:0] bdata_2, input bit [31:0] bdata_3, input bit [31:0] bdata_4, input bit [31:0] bdata_5, input bit [31:0] bdata_6, input bit [31:0] bdata_7);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::burst_write_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
       seq = dpram_tb_pkg::burst_write_seq::type_id::create({"psslift_", inst, "_burst_write_seq"});
       if (!seq.randomize() with {
@@ -31,12 +32,14 @@ package dpram_env_c_lift_glue_pkg;
             bdata[7] == local::bdata_7;
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of burst_write_seq refused the PSS values (base=%0d len='h%0h bdata_0='h%0h bdata_1='h%0h bdata_2='h%0h bdata_3='h%0h bdata_4='h%0h bdata_5='h%0h bdata_6='h%0h bdata_7='h%0h); see lift-report.md", base, len, bdata_0, bdata_1, bdata_2, bdata_3, bdata_4, bdata_5, bdata_6, bdata_7))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
     endtask
 
     virtual task psslift_rand_rw_seq(input string inst, input bit is_write, input bit [9:0] rw_addr, input bit [31:0] rw_data);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::rand_rw_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
       seq = dpram_tb_pkg::rand_rw_seq::type_id::create({"psslift_", inst, "_rand_rw_seq"});
       if (!seq.randomize() with {
@@ -45,24 +48,28 @@ package dpram_env_c_lift_glue_pkg;
             rw_data == local::rw_data;
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of rand_rw_seq refused the PSS values (is_write=%0d rw_addr=%0d rw_data='h%0h); see lift-report.md", is_write, rw_addr, rw_data))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
     endtask
 
     virtual task psslift_read_seq(input string inst, input bit [9:0] raddr);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::read_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
       seq = dpram_tb_pkg::read_seq::type_id::create({"psslift_", inst, "_read_seq"});
       if (!seq.randomize() with {
             raddr == local::raddr;
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of read_seq refused the PSS values (raddr=%0d); see lift-report.md", raddr))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
     endtask
 
     virtual task psslift_write_seq(input string inst, input bit [9:0] waddr, input bit [31:0] wdata, input bit [3:0] wbe);
       uvm_pkg::uvm_sequencer_base seqr;
       dpram_tb_pkg::write_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(psslift_root::map({inst, ".seqr"}, "uvm_test_top.env"));
       seq = dpram_tb_pkg::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
       if (!seq.randomize() with {
@@ -71,7 +78,8 @@ package dpram_env_c_lift_glue_pkg;
             wbe == local::wbe;
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of write_seq refused the PSS values (waddr=%0d wdata='h%0h wbe=%0d); see lift-report.md", waddr, wdata, wbe))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
     endtask
 
     virtual task read8(addr_handle_t addr, output bit [7:0] data);

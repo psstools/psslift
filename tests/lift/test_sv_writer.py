@@ -43,7 +43,10 @@ def test_task_pins_every_passed_value():
     assert "seqr = psslift_find #(p::seqr_t)::at(inst);" in text
     assert "len == local::len;" in text
     assert "int'(op) == int'(local::op);" in text
-    assert "seq.start(seqr);" in text
+    # Through the base class: a field of p::s named `start` hides the task.
+    assert "uvm_sequence_base seq_base;" in text
+    assert "seq_base = seq;" in text
+    assert "seq_base.start(seqr);" in text
 
 
 def test_chunked_args_are_stashed():
@@ -64,8 +67,8 @@ def test_getter_reads_last_started():
                                                  None, pss_type=ir.Bit(32)),)))
     assert "protected p::s psslift_s__last;" in text
     assert "psslift_s__last = seq;" in text
-    assert "virtual function bit [31:0] psslift_s_get_st();" in text
-    assert "return psslift_s__last.st;" in text
+    assert "virtual task psslift_s_get_st(output bit [31:0] status);" in text
+    assert "status = psslift_s__last.st;" in text
     assert "if (!seq.randomize())" in text
 
 

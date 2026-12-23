@@ -10,7 +10,7 @@ For each class ``classes.user_classes`` classifies as a sequence:
 - ``rand_fields``: ``rand``/``randc`` properties, inherited ones first, each
   with its declaring class; ``disabled`` when the class or a user base calls
   ``<name>.rand_mode(0)``.
-- ``outputs``: non-rand user properties that ``body`` writes before it
+- ``outputs``: public non-rand user properties that ``body`` writes before it
   reads them (a straight-line scan in statement order; branches are not
   told apart).
 - ``body``: ``abstract`` for a virtual class; ``reactive`` when ``body``
@@ -283,7 +283,8 @@ def _outputs(fe: Any, chain: List[Any], body_sub: Optional[Any]) -> Tuple[Field,
         for m in _own(cls, SymbolKind.ClassProperty):
             candidates[str(m.name)] = (m, cls)
     candidates = {n: pc for n, pc in candidates.items()
-                  if _rand_mode(pc[0]) is None and n != "p_sequencer"}
+                  if _rand_mode(pc[0]) is None and n != "p_sequencer"
+                  and pc[0].visibility == ast.Visibility.Public}
     read: Set[str] = set()
     written: List[str] = []
 

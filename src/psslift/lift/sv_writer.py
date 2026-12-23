@@ -14,8 +14,8 @@ implements each import ``actions.lift_actions`` declared:
   integers.
 - ``psslift_<cls>_args<k>(...)`` stores its values in the imp until the
   ``psslift_<cls>`` call that starts the sequence.
-- ``psslift_<cls>_get_<f>()`` returns field ``f`` of the last ``<cls>`` the
-  glue started; the getter follows its import in the same exec block.
+- ``psslift_<cls>_get_<f>(status)`` gives field ``f`` of the last ``<cls>`` the
+  glue started, as the output sv-api declares for an import with a result; the getter follows its import in the same exec block.
 - The memory methods of ``pss_mem_if`` are ``uvm_fatal`` stubs (§7.1.1).
 
 The same package holds ``<comp>_lift_host_seq`` (§7.2, after the WB DMA
@@ -108,6 +108,7 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
     out = [_proto("task", import_name(cls), params),
            f"  {seqr} seqr;",
            f"  {cls} seq;",
+           "  uvm_sequence_base seq_base;  // a field named start hides seq.start",
            f"  seqr = psslift_find #({seqr})::at("
            + (f"psslift_root::map({{inst, \".{sub}\"}}, \"{root_inst}\")"
               if sub else "inst") + ");",
@@ -129,7 +130,7 @@ def _start_task(s: SeqClass, seqr: str, args, unpassed: Sequence[str],
     else:
         out.append("  if (!seq.randomize())")
         out.append(f"    `uvm_error(\"PSSLIFT\", \"{short} failed to randomize\")")
-    out.append("  seq.start(seqr);")
+    out += ["  seq_base = seq;", "  seq_base.start(seqr);"]
     if has_outs:
         out.append(f"  {import_name(cls)}__last = seq;")
     out.append("endtask")
@@ -176,18 +177,19 @@ def glue(seqs: Sequence[SeqClass], lift: ActionsLift, comp: str,
         for f in outs:
             last = f"{import_name(cls)}__last"
             ret = sv_type(f.pss_type)
-            val = f"{last}.{f.name}"
+            val, zero = f"{last}.{f.name}", "0"
             if isinstance(f.pss_type, ir.EnumRef):
-                val = f"{ret}'(int'({val}))"
+                val, zero = f"{ret}'(int'({val}))", f"{ret}'(0)"
             body += ["",
-                     f"virtual function {ret} {getter_name(cls, f.name)}();",
+                     f"virtual task {getter_name(cls, f.name)}(output {ret} status);",
                      f"  if ({last} == null) begin",
                      f"    `uvm_error(\"PSSLIFT\", \"{getter_name(cls, f.name)} "
                      f"before any {short_name(cls)} ran\")",
-                     "    return 0;",
+                     f"    status = {zero};",
+                     "    return;",
                      "  end",
-                     f"  return {val};",
-                     "endfunction"]
+                     f"  status = {val};",
+                     "endtask"]
     for op, w in _MEM:
         data = f"output bit [{w - 1}:0] data" if op == "read" \
             else f"bit [{w - 1}:0] data"

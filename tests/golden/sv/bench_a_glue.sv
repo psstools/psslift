@@ -34,6 +34,7 @@ package bus_agent_c_lift_glue_pkg;
     virtual task psslift_burst_write_seq(input string inst, input bit [31:0] base_addr, input bit [31:0] wdata, input bit [3:0] tag);
       bench_a::bus_sequencer seqr;
       bench_a::burst_write_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(bench_a::bus_sequencer)::at(inst);
       seq = bench_a::burst_write_seq::type_id::create({"psslift_", inst, "_burst_write_seq"});
       if (!seq.randomize() with {
@@ -42,29 +43,33 @@ package bus_agent_c_lift_glue_pkg;
             tag == local::tag;
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of burst_write_seq refused the PSS values (base_addr='h%0h wdata='h%0h tag=%0d); see lift-report.md", base_addr, wdata, tag))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
     endtask
 
     virtual task psslift_read_seq(input string inst, input bit [31:0] addr);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::read_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(inst);
       seq = bench_a::read_seq::type_id::create({"psslift_", inst, "_read_seq"});
       if (!seq.randomize() with {
             addr == local::addr;
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of read_seq refused the PSS values (addr='h%0h); see lift-report.md", addr))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
       psslift_read_seq__last = seq;
     endtask
 
-    virtual function bit [31:0] psslift_read_seq_get_rdata();
+    virtual task psslift_read_seq_get_rdata(output bit [31:0] status);
       if (psslift_read_seq__last == null) begin
         `uvm_error("PSSLIFT", "psslift_read_seq_get_rdata before any read_seq ran")
-        return 0;
+        status = 0;
+        return;
       end
-      return psslift_read_seq__last.rdata;
-    endfunction
+      status = psslift_read_seq__last.rdata;
+    endtask
 
     virtual task psslift_types_seq_args0(input bit t_bit, input bit [7:0] t_bits, input bit [7:0] t_ubyte, input bit [63:0] t_ulong, input bit [7:0] t_alias, input bit signed [11:0] t_sbits, input bit signed [7:0] t_byte, input bit signed [15:0] t_short, input bit signed [63:0] t_long, input bit [3:0] t_logic, input bit t_reg, input int t_integer, input int t_int, input op_e t_enum, input speed_e t_cenum, input bit [3:0] t_struct_lo);
       psslift_types_seq__t_bit = t_bit;
@@ -88,6 +93,7 @@ package bus_agent_c_lift_glue_pkg;
     virtual task psslift_types_seq(input string inst, input bit [3:0] t_struct_hi, input bit [7:0] t_fixed_0, input bit [7:0] t_fixed_1, input bit [7:0] t_fixed_2, input bit [7:0] t_fixed_3, input op_e t_enums_0, input op_e t_enums_1);
       uvm_pkg::uvm_sequencer_base seqr;
       bench_a::types_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(uvm_pkg::uvm_sequencer_base)::at(inst);
       seq = bench_a::types_seq::type_id::create({"psslift_", inst, "_types_seq"});
       // t_wide: not passed (wider than 64 bits); randomize picks it
@@ -117,12 +123,14 @@ package bus_agent_c_lift_glue_pkg;
             int'(t_enums[1]) == int'(local::t_enums_1);
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of types_seq refused the PSS values (t_bit=%0d t_bits=%0d t_ubyte=%0d t_ulong='h%0h t_alias=%0d t_sbits=%0d t_byte=%0d t_short=%0d t_long=%0d t_logic=%0d t_reg=%0d t_integer=%0d t_int=%0d t_enum=%0d t_cenum=%0d t_struct_lo=%0d t_struct_hi=%0d t_fixed_0=%0d t_fixed_1=%0d t_fixed_2=%0d t_fixed_3=%0d t_enums_0=%0d t_enums_1=%0d); see lift-report.md", psslift_types_seq__t_bit, psslift_types_seq__t_bits, psslift_types_seq__t_ubyte, psslift_types_seq__t_ulong, psslift_types_seq__t_alias, psslift_types_seq__t_sbits, psslift_types_seq__t_byte, psslift_types_seq__t_short, psslift_types_seq__t_long, psslift_types_seq__t_logic, psslift_types_seq__t_reg, psslift_types_seq__t_integer, psslift_types_seq__t_int, psslift_types_seq__t_enum, psslift_types_seq__t_cenum, psslift_types_seq__t_struct_lo, t_struct_hi, t_fixed_0, t_fixed_1, t_fixed_2, t_fixed_3, t_enums_0, t_enums_1))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
     endtask
 
     virtual task psslift_write_seq(input string inst, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
       bench_a::bus_sequencer seqr;
       bench_a::write_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(bench_a::bus_sequencer)::at(inst);
       seq = bench_a::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
       if (!seq.randomize() with {
@@ -131,7 +139,8 @@ package bus_agent_c_lift_glue_pkg;
             wdata == local::wdata;
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of write_seq refused the PSS values (base_addr='h%0h count='h%0h wdata='h%0h); see lift-report.md", base_addr, count, wdata))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
     endtask
 
     virtual task read8(addr_handle_t addr, output bit [7:0] data);

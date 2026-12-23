@@ -67,7 +67,7 @@ These win over anything below that says otherwise.
 | Step | Deliverable | Status |
 |---|---|---|
 | Q0 | Baseline test results; static lift of bench-up; gap table (§5) | done |
-| Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | todo |
+| Q1 | Glue, host sequence, test and flow on pss-uvm-pkg | in progress: getters and sequence start done; engine, then pss-uvm-pkg next |
 | Q2 | Lifted components are `uvm_component_c`; handles replace `inst` strings | todo |
 | Q2b | Leaf by default, activities opt-in, no sequencer resource, parallel test (§0.1) | todo |
 | Q3 | Fixture bench B; bench-up sequence idioms | todo |
@@ -77,6 +77,10 @@ These win over anything below that says otherwise.
 
 Log (newest first):
 
+- 2026-12-23: Q1, first part. Getters are tasks with an `output status`, as
+  pssc 0.8.0 declares them; only public members are outputs; sequences start
+  through a `uvm_sequence_base` handle. The four baseline failures of §5.2 and
+  items 4 and 5 of §5.3 are closed.
 - 2026-12-23: Q0 done. The frontend reads bench-up (`+1364-2001ext+v`,
   `--timescale`, `--keep-going`); 15 of its 16 sequence classes lift, with the
   gaps listed in §5.3. The simulation baseline is complete (§5.2).
@@ -236,7 +240,7 @@ ivpm's list were left as they were (not checked).
   cases) and `tests/lift/test_sv_writer.py::test_glue_elaborates[bench_a_glue]`.
   One cause: for `import target function T f()`, pssc 0.8.0's SV API declares
   `task f(output T status)`; psslift's glue and tests expect a function
-  returning `T` (`psslift_read_seq_get_rdata`). Fix in Q1 with the glue.
+  returning `T` (`psslift_read_seq_get_rdata`). Fixed in Q1.
 - `-m sim`: all pass: `test_dpram_vlt.py` 8, `test_bench_a_vlt.py` 13,
   `test_dpram_readme.py` 2. About 2 minutes for each simulation that is built,
   so run them a few at a time.
@@ -292,9 +296,9 @@ compiled. 13 error and 78 warning rows:
    `wb_dma_long_ch2_vseq`. (Q3)
 4. Protected members are taken as outputs (`m_words`, `m_chunks`, `m_reading` of
    `wb_dma_ll_xfer_seq`); the getter reads them from outside the class, which is
-   illegal. Skip `protected`/`local` members. (Q1)
+   illegal. Skip `protected`/`local` members. (Fixed in Q1)
 5. `seq.start(seqr)` is illegal where the class has a field named `start`
-   (`wb_dma_ch_cfg_seq`). Start through a `uvm_sequence_base` handle. (Q1)
+   (`wb_dma_ch_cfg_seq`). Start through a `uvm_sequence_base` handle. (Fixed in Q1)
 6. `wb_dma_isr_vseq` loops until another thread sets `stop_req`, but is lifted as
    an ordinary leaf: run alone, the action never ends. Report it. (Q3)
 7. `wb_dma_vseq_base` has no `body`, yet becomes an action. (Q3)

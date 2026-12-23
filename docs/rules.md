@@ -254,7 +254,7 @@ Residual items, one per reason:
   `psslift_<class>(inst, ...)` with its lifted rand fields in declaration
   order, inherited ones first. The SV side creates the sequence, randomizes
   it with those values fixed, and starts it.
-- **Outputs.** A non-rand field the sequence writes and never reads first
+- **Outputs.** A public non-rand field the sequence writes and never reads first
   becomes a non-rand action field, read back after the run by
   `psslift_<class>_get_<field>()`.
 

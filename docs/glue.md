@@ -39,6 +39,7 @@ The glue implements that import as a task of `<comp>_lift_imp`:
     virtual task psslift_write_seq(input string inst, input bit [31:0] base_addr, input bit [31:0] count, input bit [31:0] wdata);
       bench_a::bus_sequencer seqr;
       bench_a::write_seq seq;
+      uvm_sequence_base seq_base;  // a field named start hides seq.start
       seqr = psslift_find #(bench_a::bus_sequencer)::at(inst);
       seq = bench_a::write_seq::type_id::create({"psslift_", inst, "_write_seq"});
       if (!seq.randomize() with {
@@ -47,7 +48,8 @@ The glue implements that import as a task of `<comp>_lift_imp`:
             wdata == local::wdata;
           })
         `uvm_error("PSSLIFT", $sformatf("a constraint of write_seq refused the PSS values (base_addr='h%0h count='h%0h wdata='h%0h); see lift-report.md", base_addr, count, wdata))
-      seq.start(seqr);
+      seq_base = seq;
+      seq_base.start(seqr);
     endtask
 ```
 
@@ -100,8 +102,9 @@ A sequence with more fields than one import can carry gets
 
 ## Output fields
 
-A field the sequence sets in its body (`rdata` of a read) comes back through
-a getter, `psslift_<cls>_get_<field>()`. It reads the last `<cls>` the glue
+A public field the sequence sets in its body (`rdata` of a read) comes back
+through a getter, `psslift_<cls>_get_<field>()`; in SV it is a task with the
+value as its output `status`, as pssc declares it. It reads the last `<cls>` the glue
 started, whatever its `inst`, so the model calls it right after the import
 in the same `exec` block:
 

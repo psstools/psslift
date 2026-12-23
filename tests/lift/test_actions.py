@@ -222,10 +222,11 @@ def test_pssc_builds_api(name, root, tmp_path):
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stdout + r.stderr
     text = sv.read_text()
-    # A void import is a blocking SV task (design §2.8); a getter a function.
+    # Every import is a blocking SV task; a result is its output `status`.
     for line in src.read_text().splitlines():
         m = re.match(r"import target function (\w+(?:\[\d+\])?) (\w+)\(", line)
         if m:
-            kind = "task" if m.group(1) == "void" else "function"
-            assert re.search(rf"pure virtual {kind} .*\b{m.group(2)}\(", text), \
-                f"{m.group(2)} is not a {kind} in the SV API"
+            first = "" if m.group(1) == "void" else r"output [^,)]* status\b"
+            assert re.search(
+                rf"pure virtual task {m.group(2)}\({first}", text), \
+                f"{m.group(2)} is not such a task in the SV API"

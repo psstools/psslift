@@ -134,6 +134,33 @@ def test_outputs_typed(fe):
     assert [(o.name, o.pss_type) for o in s.outputs] == [("rdata", ir.Bit(32))]
 
 
+OUTPUTS = """\
+`include "uvm_macros.svh"
+package o; import uvm_pkg::*;
+  class item extends uvm_sequence_item;
+    `uvm_object_utils(item)
+    function new(string name = "item"); super.new(name); endfunction
+  endclass
+  class s extends uvm_sequence #(item);
+    `uvm_object_utils(s)
+    int shown;
+    protected int hidden;
+    local int mine;
+    function new(string name = "s"); super.new(name); endfunction
+    virtual task body(); shown = 1; hidden = 2; mine = 3; endtask
+  endclass
+endpackage
+"""
+
+
+def test_outputs_are_public(tmp_path):
+    """The glue reads an output from outside the class."""
+    f = tmp_path / "o.sv"
+    f.write_text(OUTPUTS)
+    s = {s.cls: s for s in sequences(load([str(f)]))}["o::s"]
+    assert [o.name for o in s.outputs] == ["shown"]
+
+
 def test_lifted_types_parse(fields):
     """Every lifted type, declared and used as a rand attribute, is PSS that
     pssparser parses and links with no marker."""
