@@ -9,7 +9,7 @@ Agreed with the owner on 2026-12-23. This file is the hand-over between sessions
 - [x] 2. Tree per scenario, `run_start`/`run_end`, no queue
 - [x] 3. Context on function calls, `null` rules
 - [x] 4. `get_context()` in PSS, `sv-api` argument, component-write refusal
-- [ ] 5. Process-to-context map, `pssvm::get_context()`, `stim_id()`
+- [x] 5. Process-to-context map, `pssvm::get_context()`, `stim_id()`
 - [ ] 6. pss-uvm-pkg, psslift, wb_dma example
 - [ ] 7. Full regressions and wb_dma scenarios
 

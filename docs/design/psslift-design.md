@@ -602,7 +602,7 @@ endpackage
   packed structs reassemble from their flattened arguments.
 - Output getters read the field of the instance whose id they are given; the
   getter of the last output drops it.
-- `stim_id`: the vm platform already calls `pssvm::set_stim_id` before each
+- `stim_id`: `pssvm::stim_id()` gives the action run inside each
   import (`<root>_vm_plat`), so a sequence started from the glue runs under
   the action's id; the debugger attributes its items with no bench change.
   A `psslift_item_ext` sequence-item extension that stamps items is a later
