@@ -139,6 +139,8 @@ Paths are under `packages/` unless they start with `docs/`. These are git repos 
 - **A test runner needs one shared tree** (step 2): pssunit's count of failed checks, and what set-up writes, are component fields. With a private copy per call both are lost, and a failed check goes unseen (seen in pssc's `test_pssvm_shim.py`: `checks_failed()` gave 0, not 1). So both engines have a switch, `share_tree`, off by default: while on, every call runs on the initial tree. pssc's test runners turn it on; a bench that starts scenarios does not. In host-abi.md, "Scenario lifecycle".
 - **Two more users of one shared tree** (step 2): be-bc's Python `Session` (one tree whose functions a host calls in turn, so an interrupt handler must run on that tree too), and the `op-model-sv-vm` facade, which calls functions only and must keep the model's fields between calls, as op-model-sv's object does. Without it the constructor's writes were lost and the facade accessed address 0.
 - **Test failures after step 2, compared with the old ones:** none new in any of the five repos. `test_the_suite_passes_on_the_fake_in_under_a_second` (pssc) has a 1 s limit and can miss it on a loaded machine; alone it passes. Fewer pssc failures than before: the eight C engine files import now.
+- **What a context is** (step 3): `call_id << 32 | (executor + 1)`, opaque to hosts. Call ids are never reused, so no table of handles is needed and both engines can give the same values.
+- **A context lives as long as its tree** (step 3): a handler can outlast the action it was called into, and its imports may call back. So the context works until the last call into the scenario ends, and is refused after that.
 
 ## Log
 - 2026-12-23: plan agreed; nothing implemented.
@@ -146,3 +148,4 @@ Paths are under `packages/` unless they start with `docs/`. These are git repos 
 - 2026-12-23: old test failures recorded for all five repos. Step 2 designed for pyvm, not started.
 - 2026-12-23: the SV run loop and both engines start actions side by side: no TURN, `call_inside` or `$run_end`. pssc's benches and test runners still use the old calls.
 - 2026-12-23: step 2 done: all five repos' tests compared, nothing new fails.
+- 2026-12-23: step 3 done in the Python engine; the C engine and the SV run loop are next.
