@@ -3,7 +3,8 @@
 What psslift lifts, and what it refuses with a located reason: types,
 constraints, leaf sequences, the env tree, virtual sequences, and tests.
 Each rule gets its own section as the step that implements it lands. The
-full rule set is in the [design](design/psslift-design.md), section 6.
+full rule set is in the [design document](https://github.com/psstools/psslift/blob/main/docs/design/psslift-design.md),
+section 6.
 
 Every example below is quoted from Bench A, the fixture bench in
 `tests/fixtures/bench_a`, and from the PSS psslift writes for it; the test

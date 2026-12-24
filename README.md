@@ -5,13 +5,13 @@ actions, the env becomes the component tree, and generated SV glue lets the
 lifted PSS model drive the bench's own sequencers. The output compiles with
 [pssc](https://github.com/psstools/pssc).
 
-Status: under construction. The command line is registered; each command
-says "not implemented" until its step lands. The plan and its status are in
+**Documentation: <https://psstools.github.io/psslift/>**
+
+Status: early. `psslift uvm` lifts a bench's sequences and env and runs the
+result on the bench; register models are not lifted yet. The plan and its
+status are in
 [docs/plan/psslift-impl-plan.md](docs/plan/psslift-impl-plan.md); the design is
 [docs/design/psslift-design.md](docs/design/psslift-design.md).
-
-The user documentation is published at
-<https://psstools.github.io/psslift/> from the default branch.
 
 ## Install (development)
 

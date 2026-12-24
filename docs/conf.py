@@ -18,11 +18,13 @@ sys.path.insert(0, os.path.join(project_dir, "src"))
 extensions = ['myst_parser']
 source_suffix = {'.rst': 'restructuredtext', '.md': 'markdown'}
 myst_heading_anchors = 3
-# No Pygments lexer for PSS; its blocks render unhighlighted.
-suppress_warnings = ['misc.highlighting_failure']
+# The `pss` listings are highlighted by pygments-pss, which registers itself.
 
 templates_path = ['_templates']
-exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store']
+exclude_patterns = ['_build', 'Thumbs.db', '.DS_Store',
+                    # Working documents: kept in the repo, not published.
+                    'design', 'plan']
 
-html_theme = 'alabaster'
+html_theme = 'furo'
+html_baseurl = 'https://psstools.github.io/psslift/'
 html_static_path = []

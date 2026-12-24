@@ -39,7 +39,9 @@ package:
       src: pypi
     - name: sphinx
       src: pypi
-    - name: sphinx-rtd-theme
+    - name: furo
+      src: pypi
+    - name: pygments-pss
       src: pypi
     - name: myst-parser
       src: pypi

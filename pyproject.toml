@@ -34,7 +34,12 @@ test = [
   # checks lift-report.json against docs/schemas/lift-report.schema.json
   "jsonschema",
 ]
-docs = ["sphinx", "sphinx-rtd-theme", "myst-parser"]
+docs = ["sphinx", "furo", "myst-parser", "pygments-pss"]
+
+[project.urls]
+Homepage = "https://psstools.github.io/psslift/"
+Documentation = "https://psstools.github.io/psslift/"
+Source = "https://github.com/psstools/psslift"
 
 [project.scripts]
 psslift = "psslift.cli:main"
