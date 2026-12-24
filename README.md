@@ -16,11 +16,16 @@ status are in
 ## Install (development)
 
 ```bash
-ivpm update -a      # venv in packages/python; pssc checked out in packages/pssc
-direnv allow        # or: export PYTHONPATH=src
+UV_PYTHON=3.12 ivpm update -a   # venv in packages/python; pssc checked out in packages/pssc
+direnv allow                    # or: put packages/python/bin on PATH and export PYTHONPATH=src
+uv pip install -p packages/python --no-deps -e .   # the psslift command
 pytest -m "not sim"
 make -C docs html
 ```
+
+Use Python 3.12: pyhdl-if, which the tests need, has no wheel for a later one.
+To lift a bench without a checkout, see the
+[quickstart](https://psstools.github.io/psslift/quickstart.html#install).
 
 ## Usage
 

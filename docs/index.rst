@@ -18,8 +18,8 @@ source line. :doc:`quickstart` does this on a small dual-port RAM bench.
 
 .. note::
 
-   psslift is at an early stage and is installed from a checkout. ``psslift
-   uvm`` lifts a bench's sequences and env and runs the result on the bench.
+   psslift is at an early stage and is not on PyPI yet: :doc:`quickstart` has
+   the commands that install it from GitHub. ``psslift uvm`` lifts a bench's sequences and env and runs the result on the bench.
    Register models are not lifted yet.
 
 .. toctree::

@@ -6,7 +6,7 @@ through them. A test runs each README's `dfm run` lines as written.
 
 | example | what it shows | steps | time |
 |---|---|---|---|
-| `examples/dpram` | a dual-port RAM bench with two agents, virtual sequences and a scoreboard; lifted with 0 errors; a new cross-port scenario written in PSS | `dfm run native`, `lift`, `lifted`, `scenario` | lift ~1 s; first lifted run ~40 s (build), each rerun a few seconds; the README test ~95 s |
+| `examples/dpram` | a dual-port RAM bench with two agents, virtual sequences and a scoreboard; lifted with 0 errors; a new cross-port scenario written in PSS | `dfm run native`, `lift`, `lifted`, `scenario` | lift: a few seconds; first native and first lifted run: one to two minutes each (build); reruns: a few seconds |
 
 To run an example, put `packages/python/bin` and `packages/verilator/bin`
 on `PATH` (see the [quickstart](quickstart.md)), `cd` into its directory

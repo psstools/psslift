@@ -5,6 +5,10 @@ psslift --help
 psslift --version
 ```
 
+`psslift uvm` is the command that lifts a bench. `observe` and `explore` are
+listed by `--help` but are not built yet: they only print a message and exit
+with status 2.
+
 Every subcommand reads a bench the same way:
 
 | Option | Meaning |
@@ -13,7 +17,7 @@ Every subcommand reads a bench the same way:
 | `-f FILELIST` | source files and options (`+incdir+`, `+define+`, and those below) |
 | `--uvm PATH` | the UVM library source tree (default `packages/uvm/src`) |
 | `--keep-going` | report errors in the SystemVerilog as warnings and lift what remains; syntax errors and missing files still stop |
-| `--config TOML` | `psslift.toml` with names and choices |
+| `--config TOML` | `psslift.toml` with names and choices (default `./psslift.toml`); a file that does not exist is ignored without a message |
 
 A filelist can also hold `+1364-2001ext+v` (or another IEEE 1364 or 1800
 version), which reserves only that version's keywords in `.v` files, and
@@ -64,14 +68,16 @@ It writes, in `DIR`:
 | `lift-report.json`, `lift-report.md`, `psslift.toml.suggested` | the [lift report](report.md) |
 
 `flow.yaml` is left out, with a message, when the bench has no top module
-and no `--top` is given, or when pssc is not installed to name its runtime.
+and no `--top` is given, when pss-uvm-pkg is not found, or when pssc (or, with
+`--engine py`, pyhdl-if) is not installed to name its runtime.
 `psslift.toml` is read from the current directory unless `--config` names
 another; source locations in the outputs are relative to the current
 directory.
 
 Exit status: 0 when the outputs are written; 1 when the bench does not
-elaborate (only the report is written), `psslift.toml` is not valid, or
-`--strict` finds rows to answer.
+elaborate (only the report is written), `psslift.toml` is not valid, `--env`
+names a class the bench does not have, or `--strict` finds rows to answer; 2
+when an option is not known or no command is given.
 
 ### The Python engine
 
@@ -85,21 +91,3 @@ a warning when given both. The outputs are still written.
 - Without `--env`, a lifted model can run when every sequence it starts has a
   `[sequencer]` path in `psslift.toml` and nothing sets a `fullname`.
 - The UVM verbosity does not decide which PSS messages are shown.
-
-## `psslift observe`
-
-Build the observer package and report on what a test run did.
-
-```bash
-psslift observe -f bench.f --out observed
-```
-
-## `psslift explore`
-
-Write an `explore.pss` that randomizes over the lifted actions.
-
-```bash
-psslift explore -f bench.f --env my_env -o lifted
-```
-
-`observe` and `explore` are not built yet; they exit with status 2.

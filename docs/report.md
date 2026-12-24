@@ -25,10 +25,10 @@ psslift uvm $B/bench_a.sv $B/bench_a_tb.sv \
 ```
 
 ```text
-psslift uvm: 7 actions, 17 errors, 10 warnings; see out/lift-report.md
+psslift uvm: 7 actions, 17 errors, 13 warnings; see out/lift-report.md
 ```
 
-Each error and warning is a row below, with its source line. Errors in the
+Each error and warning is a row of the report, with its source line. Errors in the
 report do not stop the lift: the command exits 0 and writes the model for
 what did lift. With `--strict` it exits 1 when a `constraint` or `body`
 row needs an answer.
@@ -37,7 +37,8 @@ row needs an answer.
 
 The header states what psslift cannot see in the source: which factory
 override is in force at run time, and the values a test puts in
-`config_db` (design §6.1).
+`config_db`. A `§` number in a reason names a section of the
+[design document](https://github.com/psstools/psslift/blob/main/docs/design/psslift-design.md).
 
 **Classes.** One entry per sequence class: its body kind (`leaf`, one action
 that runs the body in SV; `compositional`, an activity, only with
@@ -63,13 +64,13 @@ about) or `info` (lifted as intended; nothing to fix):
 
 | category | for example | fix |
 |---|---|---|
-| `elaboration` | a missing file or a slang error; with `--env`, a child created only under a condition (lifted as always present), in a loop, or under a name psslift cannot read | |
-| `type` | a dynamic-array field (refused); a 4-state field, a field wider than 64 bits, a `protected` or `local` rand field (SV chooses it), a rand field with only residual constraints (SV chooses it), a public non-rand field that PSS cannot set (most handles, an array, no constant default), a rand field that `post_randomize` writes, a `rand_mode(0)` field a derived action inherits as rand (warnings); an object that the glue creates for a sequence's handle (`info`) | `pass`, for the field with only residual constraints |
+| `elaboration` | a missing file or a slang error; a filelist option that was ignored; with `--env`, a child created only under a condition (lifted as always present), in a loop, or under a name psslift cannot read | |
+| `type` | a dynamic-array field (refused); a `randc` field (lifted as `rand`), a 4-state field, a field wider than 64 bits, a `protected` or `local` rand field (SV chooses it), a rand field with only residual constraints (SV chooses it), a public non-rand field that PSS cannot set (most handles, a string, an array, no constant default), a rand field that `post_randomize` writes, a `rand_mode(0)` field a derived action inherits as rand (warnings); an object that the glue creates for a sequence's handle (`info`) | `pass`, for the field with only residual constraints |
 | `constraint` | a constraint item kept residual: SV `randomize` still enforces it, the PSS model does not see it | `residual` |
 | `body` | a reactive sequence left in the bench (`skip`); a sequence that starts other sequences, lifted as one action (`info`); one that loops or waits until another thread sets a field (a warning: the action does not end by itself); with `--activities`, one that also does something outside the [activities table](rules.md#as-activities), such as a `#10`, so it stays one action (a warning: split the sequence to lift its starts) | `skip` |
 | `sequencer` | with `--env`, a sequence with no `p_sequencer`, `start()` call sequencer of its item type or component handle in the tree; a chain whose sequences run on sequencers of more than one component (placed in the root) | `sequencer` |
 | `override` | with `--env`, a factory override that changes a component's kind, or a sequence's rand fields (lifted actions keep the original's), or whose types are not read from the text | |
-| `reg` | register models (later) | |
+| `reg` | not used yet: register models are not lifted | |
 
 Bench A's `vseq_fallback` starts other sequences, so it gets this row:
 

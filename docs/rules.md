@@ -1,9 +1,9 @@
 # Lifting rules
 
 What psslift lifts, and what it refuses with a located reason: types,
-constraints, leaf sequences, the env tree, virtual sequences, and tests.
-Each rule gets its own section as the step that implements it lands. The
-full rule set is in the [design document](https://github.com/psstools/psslift/blob/main/docs/design/psslift-design.md),
+constraints, leaf sequences, the env tree and virtual sequences. The
+reasons behind the rules, and rules that are designed but not built, are in the
+[design document](https://github.com/psstools/psslift/blob/main/docs/design/psslift-design.md),
 section 6.
 
 Every example below is quoted from Bench A, the fixture bench in
@@ -24,7 +24,8 @@ SV `randomize`.
 | `int` | `int` | |
 | `logic`, `reg`, `integer` | as the 2-state type | note: 4-state values are not modeled |
 | enum (also one declared inside the class) | `enum` with every value written out | named by the SV type name |
-| `string` (non-rand only) | `string`, input only | SV rejects `rand string` |
+| `string` (never `rand` in SV) | none | a public one is neither set from PSS nor read back; the report has a warning |
+| `randc` of any of these | `rand` | warning: PSS has no cyclic randomization, so values may repeat |
 | packed struct | `struct` of `rand` fields, each by these rules | |
 | fixed-size array of the above, one dimension | `T name[N]` | PSS arrays have one dimension |
 | width above 64 | lifts | note: pssc's C targets refuse it; not passed to SV (see Actions) |
@@ -579,7 +580,7 @@ action that runs its SV `body()`.
 
 | SV in `body()` | PSS activity | when |
 |---|---|---|
-| `seq.start(seqr)`, `` `uvm_do(seq, seqr, ...) `` | `do <comp>::seq_a with { comp == this.comp.<agent>; };` | the started class is lifted; `seqr` is a `p_sequencer` handle psslift follows to an agent's sequencer through the env's `connect_phase`, or the sequence's own sequencer (no `comp` constraint) |
+| `seq.start(seqr)`, `` `uvm_do(seq, seqr, ...) `` | `do <comp>::seq_a with { comp == this.comp.<agent>; };` | the started class is lifted; the sequence object is made where it is declared, not by a statement of its own (below); `seqr` is a `p_sequencer` handle psslift follows to an agent's sequencer through the env's `connect_phase`, or the sequence's own sequencer (no `comp` constraint) |
 | inline `with { ... }` on a start | more terms in the traversal's `with` | each term lifts as a constraint does |
 | statements in order | the activity's statements, in order | |
 | `fork ... join` | `parallel { }`, one branch per arm | `join_any` and `join_none` are refused |
@@ -592,6 +593,22 @@ action that runs its SV `body()`.
 | an item (`start_item`, `` `uvm_do `` of an item) | refused | |
 | `#delay`, `wait`, `@event`, `raise_objection`, a task call, `config_db`, anything else | refused | |
 | `forever` | the sequence is reactive, never an action | |
+
+Creating a sequence in a separate statement counts as "anything else", and so
+does a call of its `randomize()`:
+
+```systemverilog
+write_seq ws = write_seq::type_id::create("ws");  // lifts: part of the declaration
+ws.start(p_sequencer.seqr1);
+
+write_seq ws;
+ws = write_seq::type_id::create("ws");            // refused
+ws.start(p_sequencer.seqr1);
+```
+
+With `` `uvm_do `` there is nothing to create. Do not use `` `uvm_create ``
+followed by `start()` with this option: psslift takes the macro for a start
+too, and the activity runs the sequence twice.
 
 A body that starts no sequence has the default form, with or without the
 option.

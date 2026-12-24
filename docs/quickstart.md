@@ -8,21 +8,41 @@ tasks run.
 
 ## Install
 
-From a checkout, with [ivpm](https://github.com/fvutils/ivpm):
+psslift is not on PyPI yet. This page uses a checkout, set up with
+[ivpm](https://github.com/fvutils/ivpm) and
+[uv](https://docs.astral.sh/uv/). It needs Python 3.12: pyhdl-if, one of the
+packages it installs, has no wheel for a later one.
 
 ```bash
-ivpm update -a
-direnv allow
+git clone https://github.com/psstools/psslift
+cd psslift
+UV_PYTHON=3.12 ivpm update -a
+uv pip install -p packages/python --no-deps -e .
 ```
 
-This makes a virtual environment in `packages/python`, with pssc checked
-out in `packages/pssc`, the Accellera UVM library in `packages/uvm/src`,
-and Verilator in `packages/verilator`. The runs below need both `bin`
-directories on `PATH`:
+The third command makes a virtual environment in `packages/python`, with pssc
+checked out in `packages/pssc`, the Accellera UVM library in
+`packages/uvm/src`, and Verilator in `packages/verilator`; it takes a few
+minutes and about 1 GB. The last one adds the `psslift` command. The runs below
+need both `bin` directories on `PATH`:
 
 ```bash
 export PATH=$PWD/packages/python/bin:$PWD/packages/verilator/bin:$PATH
 ```
+
+### Without a checkout
+
+To lift a bench of your own, psslift and pssc are enough:
+
+```bash
+pip install "psslift @ git+https://github.com/psstools/psslift" pssc
+git clone https://github.com/psstools/pss-uvm-pkg
+psslift uvm -f bench.f --uvm /path/to/uvm/src --env my_env --pss-uvm pss-uvm-pkg -o lifted
+```
+
+`--uvm` names the `src` directory of your UVM library. To run the result with
+the generated `flow.yaml` you also need Verilator and dv-flow (`dfm`), which
+the checkout brings.
 
 ## The bench
 
@@ -107,8 +127,9 @@ cd out
 dfm run -D export=dpram_env_c::vseq_fill_check_a -D count=5 run
 ```
 
-The first run builds pssc's image, the SV API and the Verilator model (about
-40 s); a rerun with new `-D` values only reruns the simulation (seconds).
+The first run builds pssc's image, the SV API and the Verilator model, which
+takes one to two minutes and a few GB of memory. A rerun with a new `count`,
+`seed` or `test` only reruns the simulation (seconds).
 The flow's parameters are:
 
 | parameter | default | what |
@@ -116,6 +137,7 @@ The flow's parameters are:
 | `export` | the `--export` action, if any | the lifted action to run |
 | `count` | 1 | how many times to run it |
 | `seed` | 1 | the seed of the PSS solver and of the simulator's own randomization (with Verilator, 0 picks a random simulator seed) |
+| `root` | the lifted env | the UVM path of another instance of the env to run in |
 | `test` | `dpram_env_c_lift_test` | the UVM test; a bench test runs the bench natively |
 | `pss` | none | more PSS files to compile with the model, such as a scenario |
 
@@ -125,14 +147,15 @@ The flow's parameters are:
 simulation log, `rundir/dpram_env_c_lift.run/sim.log`:
 
 ```text
-UVM_INFO .../dpram_tb_pkg.sv(165) @ 115: uvm_test_top.env.sb [SB_REPORT] 10 writes, 5 reads checked, 0 mismatches
+UVM_INFO .../dpram_tb_pkg.sv(165) @ 415: uvm_test_top.env.sb [SB_REPORT] 20 writes, 20 reads checked, 0 mismatches
 ...
 UVM_ERROR :    0
 UVM_FATAL :    0
 ```
 
 A passing run ends with `0 mismatches` from the bench's own scoreboard and
-no errors. An error to look for is `PSSLIFT`: the sequence's own SV
+no errors; how many writes and reads there are depends on the values the solver
+picks. An error to look for is `PSSLIFT`: the sequence's own SV
 constraints refused the values the PSS model picked, so the lifted model
 allows something the bench does not. The message names the values and
 the sequence.
